@@ -315,18 +315,62 @@ function getFilteredStockItems() {
     });
 }
 
+function renderStockImagePreviewList(images = []) {
+    const previewEl = document.getElementById("st-img-preview");
+    if (!previewEl) return;
+    if (!Array.isArray(images) || images.length === 0) {
+        previewEl.innerHTML = "";
+        return;
+    }
+    previewEl.innerHTML = images
+        .map((src, idx) => `
+            <div style="position:relative;display:inline-flex;align-items:center;">
+                <img src="${src}" title="${idx === 0 ? "Ảnh đại diện (Shop)" : `Ảnh chi tiết ${idx + 1}`}" style="width:32px;height:36px;object-fit:cover;border-radius:4px;border:1px solid ${idx === 0 ? "#4ade80" : "#334155"};">
+                ${idx === 0 ? `<span style="position:absolute;bottom:-5px;left:50%;transform:translateX(-50%);font-size:8px;background:#16a34a;color:#fff;padding:0 3px;border-radius:3px;line-height:1.2;">1st</span>` : ""}
+            </div>
+        `)
+        .join("");
+}
+
+function compressStockImage(file, maxWidth = 720, quality = 0.72) {
+    return new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+            const rawUrl = e.target?.result || "";
+            const img = new Image();
+            img.onload = () => {
+                const ratio = img.width > maxWidth ? maxWidth / img.width : 1;
+                const canvas = document.createElement("canvas");
+                canvas.width = Math.max(1, Math.round(img.width * ratio));
+                canvas.height = Math.max(1, Math.round(img.height * ratio));
+                const ctx = canvas.getContext("2d");
+                if (!ctx) {
+                    resolve(rawUrl);
+                    return;
+                }
+                ctx.fillStyle = "#ffffff";
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                resolve(canvas.toDataURL("image/jpeg", quality));
+            };
+            img.onerror = () => resolve(rawUrl);
+            img.src = rawUrl;
+        };
+        reader.onerror = () => resolve("");
+        reader.readAsDataURL(file);
+    });
+}
+
 export function handleStockFileUpload(event) {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = function (e) {
-        state.uploadedStockImgData = e.target.result || "";
-        const previewEl = document.getElementById("st-img-preview");
-        if (previewEl && state.uploadedStockImgData) {
-            previewEl.innerHTML = `<img src="${state.uploadedStockImgData}" style="width:32px;height:36px;object-fit:cover;border-radius:4px;border:1px solid #334155;">`;
-        }
-    };
-    reader.readAsDataURL(file);
+    const files = Array.from(event.target.files || []);
+    if (files.length === 0) return;
+
+    Promise.all(files.map(file => compressStockImage(file))).then((results) => {
+        const validImages = results.filter(Boolean);
+        state.uploadedStockImgList = validImages;
+        state.uploadedStockImgData = validImages[0] || "";
+        renderStockImagePreviewList(validImages);
+    });
 }
 
 export function renderStockSectionHTML() {
@@ -347,6 +391,12 @@ export function renderStockSectionHTML() {
         || "boys";
     const formSub = editingItem?.subTags?.[0] || "";
     const formTagValue = editingItem ? `${editingItem.tag || "Mới tuần này"}|${editingItem.tagClass || "tag-new"}` : "Mới tuần này|tag-new";
+
+    const editingGallery = editingItem
+        ? (Array.isArray(editingItem.gallery) && editingItem.gallery.length > 0
+            ? editingItem.gallery
+            : (editingItem.img ? [editingItem.img] : []))
+        : [];
 
     const catOptionsHTML = CATEGORY_OPTIONS.map(
         c => `<option value="${c.key}" ${c.key === formCat ? "selected" : ""}>${c.label}</option>`
@@ -380,6 +430,7 @@ export function renderStockSectionHTML() {
         const subsText = (p.subTags || []).join(", ");
         const priceInfo = computeEffectiveProductPrice(p, campaign);
         const isCheckedForSale = (campaign.selectedSkus || []).includes(p.sku);
+        const galleryCount = Array.isArray(p.gallery) && p.gallery.length > 0 ? p.gallery.length : 1;
 
         const priceCellHTML = priceInfo.isOnSale
             ? `<span class="gt-deposit-amount" style="color:#f87171;">${formatVND(priceInfo.finalPrice)}</span>
@@ -395,7 +446,10 @@ export function renderStockSectionHTML() {
                 <td>
                     <div style="display:flex;align-items:center;gap:10px;">
                         <img src="${p.img}" alt="${p.name}" style="width:40px;height:48px;object-fit:cover;border-radius:4px;border:1px solid #28314e;">
-                        <strong>${p.sku || "-"}</strong>
+                        <div>
+                            <strong>${p.sku || "-"}</strong>
+                            <div style="font-size:10px;color:#94a3b8;">${galleryCount} ảnh</div>
+                        </div>
                     </div>
                 </td>
                 <td>
@@ -490,6 +544,7 @@ export function renderStockSectionHTML() {
                     <div style="${fieldStyle}">
                         <label style="${labelStyle}">Màu (cách nhau dấu phẩy)</label>
                         <input type="text" id="st-color" value="${formColor.replace(/"/g, "&quot;")}" style="${inputStyle}" placeholder="VD: Đỏ nhung, Hồng phấn">
+                        <span style="${hintStyle}visibility:hidden;">.</span>
                     </div>
 
                     <div style="${fieldStyle}">
@@ -497,6 +552,7 @@ export function renderStockSectionHTML() {
                         <select id="st-category" style="${inputStyle}">
                             ${catOptionsHTML}
                         </select>
+                        <span style="${hintStyle}visibility:hidden;">.</span>
                     </div>
 
                     <div style="${fieldStyle}">
@@ -504,6 +560,7 @@ export function renderStockSectionHTML() {
                         <select id="st-subtags" style="${inputStyle}">
                             ${initialSubOptionsHTML}
                         </select>
+                        <span style="${hintStyle}visibility:hidden;">.</span>
                     </div>
 
                     <div style="${fieldStyle}">
@@ -511,15 +568,21 @@ export function renderStockSectionHTML() {
                         <select id="st-tag" style="${inputStyle}">
                             ${tagOptionsHTML}
                         </select>
+                        <span style="${hintStyle}visibility:hidden;">.</span>
                     </div>
 
                     <div style="${fieldStyle}">
-                        <label style="${labelStyle}">${editingItem ? "Đổi ảnh (để trống nếu giữ cũ)" : "Ảnh sản phẩm"}</label>
+                        <label style="${labelStyle}">${editingItem ? "Chọn thêm/đổi nhiều ảnh" : "Ảnh sản phẩm (chọn nhiều ảnh)"}</label>
                         <div style="display:flex;align-items:center;gap:6px;height:38px;min-width:0;">
-                            <input type="file" id="st-img-file" accept="image/*" style="font-size:11px;width:100%;min-width:0;">
-                            <span id="st-img-preview" style="flex-shrink:0;">
-                                ${editingItem?.img ? `<img src="${editingItem.img}" style="width:32px;height:36px;object-fit:cover;border-radius:4px;border:1px solid #334155;">` : ""}
-                            </span>
+                            <input type="file" id="st-img-file" accept="image/*" multiple style="font-size:11px;width:100%;min-width:0;">
+                        </div>
+                        <div id="st-img-preview" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-height:36px;">
+                            ${editingGallery.map((src, idx) => `
+                                <div style="position:relative;display:inline-flex;align-items:center;">
+                                    <img src="${src}" title="${idx === 0 ? "Ảnh đại diện (Shop)" : `Ảnh chi tiết ${idx + 1}`}" style="width:32px;height:36px;object-fit:cover;border-radius:4px;border:1px solid ${idx === 0 ? "#4ade80" : "#334155"};">
+                                    ${idx === 0 ? `<span style="position:absolute;bottom:-5px;left:50%;transform:translateX(-50%);font-size:8px;background:#16a34a;color:#fff;padding:0 3px;border-radius:3px;line-height:1.2;">1st</span>` : ""}
+                                </div>
+                            `).join("")}
                         </div>
                     </div>
 
@@ -588,7 +651,7 @@ export function renderStockSectionHTML() {
                     </div>
                 </div>
                 <div style="font-size:11px;color:#94a3b8;margin-top:8px;">
-* Giá gốc luôn được bảo toàn. Quá giờ kết thúc, giá trên Admin và trang Shop tự nhảy về giá gốc.
+- Giá gốc luôn được bảo toàn. Quá giờ kết thúc, giá trên Admin và trang Shop tự nhảy về giá gốc.
                 </div>
             `}
         </div>
@@ -636,6 +699,8 @@ export function renderStockSectionHTML() {
 export function bindStockEvents(onRender, onBackToOrders) {
     document.getElementById("btn-back-orders-from-stock")?.addEventListener("click", () => {
         editingProductId = null;
+        state.uploadedStockImgData = "";
+        state.uploadedStockImgList = [];
         if (typeof onBackToOrders === "function") {
             onBackToOrders();
         } else if (typeof window.switchAdminSection === "function") {
@@ -678,6 +743,7 @@ export function bindStockEvents(onRender, onBackToOrders) {
     document.getElementById("btn-cancel-edit-stock")?.addEventListener("click", () => {
         editingProductId = null;
         state.uploadedStockImgData = "";
+        state.uploadedStockImgList = [];
         onRender();
     });
 
@@ -686,6 +752,7 @@ export function bindStockEvents(onRender, onBackToOrders) {
             editingProductId = btn.getAttribute("data-id");
             activeStockTab = "products";
             state.uploadedStockImgData = "";
+            state.uploadedStockImgList = [];
             onRender();
             window.scrollTo({ top: 0, behavior: "smooth" });
         });
@@ -739,12 +806,22 @@ export function bindStockEvents(onRender, onBackToOrders) {
         const variants = buildColorSizeVariants(colorInput, sizeInput);
         const categories = inferCategoriesFromName(name, selectedCat);
         const subTags = selectedSub ? [selectedSub] : [];
+        const uploadedList = Array.isArray(state.uploadedStockImgList) && state.uploadedStockImgList.length > 0
+            ? state.uploadedStockImgList
+            : (state.uploadedStockImgData ? [state.uploadedStockImgData] : []);
 
         if (editingProductId) {
             const idx = state.products.findIndex(p => String(p.id) === String(editingProductId));
             if (idx !== -1) {
                 const prev = state.products[idx];
-                const finalImg = state.uploadedStockImgData || prev.img;
+                const prevGallery = Array.isArray(prev.gallery) && prev.gallery.length > 0
+                    ? prev.gallery
+                    : (prev.img ? [prev.img] : []);
+                const nextGallery = uploadedList.length > 0
+                    ? Array.from(new Set([...uploadedList, ...prevGallery]))
+                    : prevGallery;
+                const finalImg = nextGallery[0] || prev.img;
+
                 state.products[idx] = {
                     ...prev,
                     sku,
@@ -762,13 +839,14 @@ export function bindStockEvents(onRender, onBackToOrders) {
                     sizesRaw: sizeInput,
                     variants,
                     img: finalImg,
-                    gallery: [finalImg]
+                    gallery: nextGallery
                 };
             }
             editingProductId = null;
         } else {
             const fallbackImg = `https://placehold.co/400x480/fde8e8/9b1c1c?text=${encodeURIComponent(name.slice(0, 22))}`;
-            const finalImg = state.uploadedStockImgData || fallbackImg;
+            const nextGallery = uploadedList.length > 0 ? uploadedList : [fallbackImg];
+            const finalImg = nextGallery[0];
 
             state.products.unshift({
                 id: Date.now(),
@@ -788,12 +866,13 @@ export function bindStockEvents(onRender, onBackToOrders) {
                 sizesRaw: sizeInput,
                 variants,
                 img: finalImg,
-                gallery: [finalImg]
+                gallery: nextGallery
             });
             currentStockPage = 1;
         }
 
         state.uploadedStockImgData = "";
+        state.uploadedStockImgList = [];
         persistProducts();
         onRender();
     });

@@ -31,7 +31,7 @@
                     <i class="fa-solid fa-trash-can"></i> Thùng rác <span class="gt-badge-pill" id="count-trash">0</span>
                 </button>
 
-                <select class="gt-dark-select" id="filter-month" onchange="renderAdminApp()">
+                <select class="gt-dark-select" id="filter-month" onchange="window.renderAdminApp && window.renderAdminApp()">
                     <option value="12/2026" selected>Tháng 12 / 2026</option>
                     <option value="11/2026">Tháng 11 / 2026</option>
                     <option value="01/2027">Tháng 01 / 2027</option>
@@ -42,7 +42,7 @@
                     <i class="fa-solid fa-file-excel"></i> Xuất Excel
                 </button>
 
-                <button type="button" class="gt-tool-btn" title="Tải lại dữ liệu" onclick="renderAdminApp()">
+                <button type="button" class="gt-tool-btn" id="btn-reload-data" title="Tải lại dữ liệu" onclick="window.reloadOrdersData ? window.reloadOrdersData() : location.reload()">
                     <i class="fa-solid fa-rotate"></i>
                 </button>
 
@@ -61,12 +61,12 @@
         <div class="info-modal-box" style="background:#141a2e;color:#e2e8f0;border:1px solid #2b3658;max-width:540px;">
             <div class="info-modal-header" style="background:#1e2642;border-bottom:1px solid #2b3658;">
                 <h3 id="modal-title" style="font-size:15px;">Thông báo</h3>
-                <button onclick="closeInfoModal(null, true)">&times;</button>
+                <button type="button" onclick="closeInfoModal(null, true)">&times;</button>
             </div>
             <div class="info-modal-body" id="modal-body" style="color:#cbd5e1;"></div>
         </div>
     </div>
 
-   <script type="module" src="admin.js"></script>
+    <script type="module" src="admin.js"></script>
 </body>
 </html>

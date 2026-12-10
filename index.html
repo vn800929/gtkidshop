@@ -1,65 +1,77 @@
 <!DOCTYPE html>
 <html lang="vi">
 <head>
+    <!-- [CẤU HÌNH TRANG] Charset UTF-8, responsive mobile & tiêu đề shop -->
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Shop GT Kid - Thời Trang & Phụ Kiện Trẻ Em</title>
+
+    <!-- [CSS & ICON] Style chính của shop và bộ icon FontAwesome -->
     <link rel="stylesheet" href="style.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Quicksand:wght@500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@500;600;700&display=swap" rel="stylesheet">
 </head>
 <body>
 
-    <!-- 1. HEADER & THANH CÔNG CỤ TRÊN CÙNG -->
+    <!-- ====================================================================
+         [KHU VỰC 1] HEADER & THANH CÔNG CỤ TRÊN CÙNG
+         Gồm: liên kết nhanh/giỏ hàng/tra cứu đơn/tài khoản, ô tìm kiếm,
+         logo trung tâm và thanh menu danh mục đa cấp (render từ script.js).
+    ===================================================================== -->
     <header class="site-header">
         <div class="container">
+            <!-- Thanh tiện ích trên cùng: liên hệ, giỏ hàng, tra cứu đơn, tài khoản & tìm kiếm -->
             <div class="top-utility">
                 <div class="utility-links">
                     <a href="#footer-contact" class="social-icon" title="Email hỗ trợ"><i class="fa-solid fa-envelope"></i></a>
                     <a href="#footer-contact" class="social-icon" title="LINE / Zalo"><i class="fa-solid fa-comment-dots"></i></a>
                     <a href="#footer-contact" class="social-icon" title="Fanpage"><i class="fa-brands fa-facebook-f"></i></a>
                     <span class="divider">|</span>
-<a href="#" class="cart-btn" onclick="openCartPage(event)"><i class="fa-solid fa-cart-shopping"></i> Giỏ hàng (<span id="cart-count">1</span>)</a>                    <span class="divider">|</span>
-                    <a href="#" onclick="openInfoModal('Tra cứu đơn hàng', 'Nhập mã đơn hoặc số điện thoại để kiểm tra trạng thái đơn hàng của bạn.', event)">Tra cứu đơn</a>
+                    <a href="#" class="cart-btn" onclick="openCartPage(event)"><i class="fa-solid fa-cart-shopping"></i> Giỏ hàng (<span id="cart-count">0</span>)</a>
                     <span class="divider">|</span>
-                    <a href="#" onclick="openInfoModal('Tài khoản thành viên', 'Quản lý thành viên • <strong>Xác thực chính hãng</strong> • <strong>Danh sách yêu thích</strong> • <strong>Lịch sử hỏi đáp</strong> • Đăng nhập / Đăng ký / Đăng xuất.', event)">Đăng nhập / Đăng ký</a>
+                    <a href="#" onclick="openOrderLookupModal(event)">Tra cứu đơn</a>
+                    <span class="divider">|</span>
+                    <a href="#" id="member-auth-link" onclick="openMemberAuthModal(event)">Đăng nhập / Đăng ký</a>
                 </div>
                 <div class="search-box">
                     <input type="text" id="search-input" placeholder="Tìm sản phẩm..." onkeyup="searchProducts()">
-                    <button><i class="fa-solid fa-magnifying-glass"></i></button>
+                    <button type="button" aria-label="Tìm kiếm"><i class="fa-solid fa-magnifying-glass"></i></button>
                 </div>
             </div>
 
-            <!-- LOGO Ở GIỮA -->
-            <div class="logo-area" onclick="selectMenu('all', 'Tất cả sản phẩm', null, event)" style="cursor: pointer;">
+            <!-- Logo thương hiệu ở giữa (bấm để về toàn bộ sản phẩm) -->
+            <div class="logo-area" onclick="selectMenu('all', null, event)" style="cursor: pointer;">
                 <h1 class="brand-logo">GT Kid</h1>
                 <p class="brand-slogan">Kids clothing & Goods</p>
             </div>
 
-            <!-- MENU DANH MỤC 2 HÀNG CÓ DROPDOWN SỔ XUỐNG -->
-            <nav class="main-nav" id="dynamic-nav">
-                <!-- Render tự động từ script.js để dễ quản lý cây menu đa cấp -->
-            </nav>
+            <!-- Menu danh mục 2 hàng có dropdown (render tự động từ script.js) -->
+            <nav class="main-nav" id="dynamic-nav"></nav>
         </div>
     </header>
 
-    <!-- 2. PHẦN THÂN CHÍNH (CHIA 2 CỘT) -->
+    <!-- ====================================================================
+         [KHU VỰC 2] PHẦN THÂN CHÍNH (BỐ CỤC 2 CỘT)
+         Cột trái: danh mục con động theo mục đang chọn.
+         Cột phải: banner danh mục, thanh lọc/sắp xếp và lưới sản phẩm.
+    ===================================================================== -->
     <main class="container main-layout">
-        <!-- CỘT TRÁI (SIDEBAR ĐỘNG) -->
+        <!-- Cột trái: Sidebar danh mục con -->
         <aside class="sidebar">
             <h2 class="sidebar-title" id="sidebar-heading">Tất cả sản phẩm</h2>
-            <ul class="sidebar-menu" id="sidebar-sublist">
-                <li><a href="#" class="active" onclick="filterSub('all', event)">Toàn bộ sản phẩm</a></li>
-                <li><a href="#" onclick="filterSub('order', event)">Hàng Order</a></li>
-                <li><a href="#" onclick="filterSub('ready', event)">Hàng có sẵn</a></li>
-            </ul>
+            <ul class="sidebar-menu" id="sidebar-sublist"></ul>
         </aside>
 
-        <!-- CỘT PHẢI (BANNER ĐỘNG + BỘ LỌC + LƯỚI SẢN PHẨM) -->
+        <!-- Cột phải: Banner + Bộ lọc + Lưới sản phẩm -->
         <section class="content-area">
             <div class="hero-banner" id="category-banner"></div>
 
             <div class="filter-bar">
-                <button class="btn-filter" onclick="openInfoModal('Lọc nâng cao', 'Lọc theo độ tuổi (Sơ sinh, Bé trai, Bé gái, Trẻ lớn), kích thước, màu sắc và tình trạng còn hàng.', event)">Lọc nâng cao <i class="fa-solid fa-caret-down"></i></button>
+                <button type="button" class="btn-filter" onclick="openInfoModal('Lọc nâng cao', 'Lọc theo độ tuổi (Sơ sinh, Bé trai, Bé gái, Trẻ lớn), kích thước, màu sắc và tình trạng còn hàng.', event)">
+                    Lọc nâng cao <i class="fa-solid fa-caret-down"></i>
+                </button>
                 <div class="sort-controls">
                     <span>Sắp xếp theo</span>
                     <select id="sort-select" onchange="sortProducts()">
@@ -67,7 +79,9 @@
                         <option value="price-asc">Giá: Thấp đến Cao</option>
                         <option value="price-desc">Giá: Cao đến Thấp</option>
                     </select>
-                    <button class="btn-order" onclick="toggleSortDirection()" title="Đảo chiều sắp xếp"><i class="fa-solid fa-arrow-down-wide-short"></i></button>
+                    <button type="button" class="btn-order" onclick="toggleSortDirection()" title="Đảo chiều sắp xếp">
+                        <i class="fa-solid fa-arrow-down-wide-short"></i>
+                    </button>
                 </div>
             </div>
 
@@ -75,52 +89,96 @@
         </section>
     </main>
 
-    <!-- 3. CHÂN TRANG (FOOTER) GIỐNG MẪU -->
+    <!-- ====================================================================
+         [KHU VỰC 3] CHÂN TRANG (FOOTER)
+         Gồm: Thông tin cửa hàng, Hỗ trợ khách hàng (kèm hướng dẫn đặt hàng 6 bước)
+         và Liên hệ & Tư vấn. (Đã gộp/bỏ mục trùng lặp bảo mật).
+    ===================================================================== -->
     <footer class="site-footer" id="footer-contact">
         <div class="container footer-grid">
+            <!-- Cột 1: Thông tin cửa hàng -->
             <div class="footer-col">
                 <h4>Thông tin cửa hàng</h4>
                 <ul>
                     <li><a href="#" onclick="openInfoModal('Về chúng tôi', 'Shop GT Kid chuyên thời trang, giày dép, phụ kiện và đồ dùng cho bé, tuyển chọn kỹ từng chất liệu.', event)">Về chúng tôi</a></li>
-                    <li><a href="#" onclick="openInfoModal('Xác thực chính hãng', 'Kiểm tra mã tem/đơn hàng để đảm bảo sản phẩm chính hãng.', event)">Xác thực chính hãng</a></li>
-                    <li><a href="#" onclick="openInfoModal('Chính sách bảo mật', 'Cam kết bảo mật thông tin cá nhân và lịch sử đặt hàng của khách hàng.', event)">Chính sách bảo mật</a></li>
-                    <li><a href="#" onclick="openInfoModal('Điều khoản bảo mật website', 'Quy định thu thập và sử dụng dữ liệu trên website.', event)">Điều khoản bảo mật website</a></li>
+                    <li><a href="#" onclick="openInfoModal('Xác thực chính hãng', 'Kiểm tra mã tem hoặc mã đơn hàng để đảm bảo sản phẩm chính hãng.', event)">Xác thực chính hãng</a></li>
+                    <li><a href="#" onclick="openInfoModal('Chính sách & Điều khoản bảo mật', 'Cam kết bảo mật thông tin cá nhân, địa chỉ giao hàng và lịch sử đặt hàng của khách; chỉ sử dụng cho mục đích phục vụ đơn hàng và hỗ trợ sau bán.', event)">Chính sách &amp; Điều khoản bảo mật</a></li>
                 </ul>
             </div>
+
+            <!-- Cột 2: Hỗ trợ khách hàng & Hướng dẫn đặt hàng chi tiết -->
             <div class="footer-col">
                 <h4>Hỗ trợ khách hàng</h4>
                 <ul>
-                    <li><a href="#" onclick="openInfoModal('Hướng dẫn mua sắm & thanh toán', 'Hỗ trợ đặt hàng online, chuyển khoản, đặt cọc và thanh toán khi nhận hàng (COD).', event)">Hướng dẫn mua sắm & thanh toán</a></li>
+                    <li>
+                        <a href="#" onclick="openInfoModal('Hướng dẫn mua sắm & thanh toán', `
+                            <div style='line-height:1.65;font-size:13.5px;color:#333;'>
+                                <p style='margin-top:0;'>Để đơn hàng được ghi nhận nhanh chóng và chính xác nhất, mom vui lòng làm theo <strong>6 bước</strong> sau:</p>
+
+                                <p style='margin:10px 0 4px;'><strong>1. Chọn mẫu:</strong><br>
+                                Vào danh mục sản phẩm và bấm vào mẫu quần áo/phụ kiện mom muốn đặt cho bé.</p>
+
+                                <p style='margin:10px 0 4px;'><strong>2. Chọn size:</strong><br>
+                                Chọn đúng <strong>Size / Phân loại</strong> phù hợp với bé (có thể chọn thêm sản phẩm mua kèm nếu thích), nhập số lượng rồi bấm <strong>&quot;Thêm vào giỏ hàng&quot;</strong>.</p>
+
+                                <p style='margin:10px 0 4px;'><strong>3. Ấn Thanh toán:</strong><br>
+                                Kiểm tra lại sản phẩm, size và số lượng trong giỏ hàng (tự động giảm <strong>100.000đ</strong> cho đơn từ <strong>1.800k</strong> và <strong>Freeship</strong> cho đơn từ <strong>900k</strong>), sau đó bấm <strong>&quot;Thanh toán&quot;</strong>.</p>
+
+                                <p style='margin:10px 0 4px;'><strong>4. Nhập thông tin nhận hàng:</strong><br>
+                                • <strong>Đặt lần đầu:</strong> Điền đầy đủ <em>Họ tên, Số điện thoại, Link Facebook/Zalo</em> và <em>Địa chỉ nhận hàng</em>.<br>
+                                • <strong>Đặt từ lần thứ 2 trở đi:</strong> Chỉ cần nhập <strong>Số điện thoại</strong>, hệ thống sẽ tự gợi ý lại thông tin và địa chỉ đã lưu của mom.</p>
+
+                                <p style='margin:10px 0 4px;'><strong>5. Ấn &quot;Thanh toán cọc&quot; để hệ thống tự ra QR:</strong><br>
+                                Bấm <strong>&quot;Thanh toán cọc&quot;</strong> để hệ thống tự sinh mã QR đúng số tiền cọc và nội dung chuyển khoản.<br>
+                                <span style='color:#dc2626;font-weight:600;'>Lưu ý:</span> Mom <strong>không được chỉnh sửa số tiền và nội dung chuyển khoản</strong> để hệ thống tự động đối soát và đặt đơn chuẩn xác.</p>
+
+                                <p style='margin:10px 0 0;'><strong>6. Ấn &quot;Hoàn thành&quot;:</strong><br>
+                                Sau khi chuyển khoản xong, tích chọn xác nhận đã chuyển cọc và bấm <strong>&quot;Hoàn thành đơn&quot;</strong> để chốt đơn. Mom có thể dùng SĐT hoặc Mã đơn tại mục <strong>&quot;Tra cứu đơn&quot;</strong> để theo dõi tiến độ hàng về và mã vận đơn GHN.</p>
+                            </div>
+                        `, event)">Hướng dẫn mua sắm &amp; thanh toán</a>
+                    </li>
                     <li><a href="#" onclick="openInfoModal('Đổi trả hàng', 'Hỗ trợ đổi trả theo chính sách shop với sản phẩm còn nguyên tem mác, chưa qua sử dụng.', event)">Đổi trả hàng</a></li>
-                    <li><a href="#" onclick="openInfoModal('Quản lý thành viên & Lịch sử hỏi đáp', 'Xem lại đơn hàng, danh sách yêu thích và các câu hỏi tư vấn size/chất liệu.', event)">Quản lý thành viên & Lịch sử hỏi đáp</a></li>
+                    <li><a href="#" onclick="openMemberAuthModal(event)">Quản lý thành viên &amp; Lịch sử đơn hàng</a></li>
                 </ul>
             </div>
+
+            <!-- Cột 3: Liên hệ & Tư vấn -->
             <div class="footer-col">
-                <h4>Liên hệ & Tư vấn</h4>
+                <h4>Liên hệ &amp; Tư vấn</h4>
                 <p>Có thắc mắc về sản phẩm vui lòng liên hệ:</p>
-                <p>Email CSKH: <strong>gtkid.service@example.com</strong></p>
-                <p>Hoặc nhắn tin trực tiếp qua Fanpage / LINE / Zalo của shop.</p>
+                <p>Email CSKH: <strong>vu.nttv@gmail.com</strong></p>
+                <p>Hoặc nhắn tin trực tiếp qua Facebook / Zalo của shop.</p>
                 <p><a href="#" onclick="openInfoModal('Thông tin CSKH trực tuyến', 'Giờ hỗ trợ trực tuyến: Thứ 2 - Chủ nhật. Vui lòng để lại mã sản phẩm để được báo size nhanh.', event)">Thông tin CSKH trực tuyến</a></p>
             </div>
         </div>
+
+        <!-- Bản quyền dưới cùng -->
         <div class="footer-bottom">
             <div class="container">
-                © Shop GT Kid - Kids clothing & Goods. All rights reserved.
+                © Shop GT Kid - Kids clothing &amp; Goods. All rights reserved.
             </div>
         </div>
     </footer>
 
-    <!-- HỘP THOẠI THÔNG TIN NHANH (MODAL) -->
+    <!-- ====================================================================
+         [KHU VỰC 4] HỘP THOẠI MODAL DÙNG CHUNG
+         Hiển thị hướng dẫn, chính sách, tra cứu đơn, đăng nhập/đăng ký...
+    ===================================================================== -->
     <div class="info-modal-backdrop" id="info-modal" onclick="closeInfoModal(event)">
         <div class="info-modal-box">
             <div class="info-modal-header">
                 <h3 id="modal-title">Thông báo</h3>
-                <button onclick="closeInfoModal(null, true)">&times;</button>
+                <button type="button" onclick="closeInfoModal(null, true)" aria-label="Đóng">&times;</button>
             </div>
             <div class="info-modal-body" id="modal-body"></div>
         </div>
     </div>
 
+    <!-- ====================================================================
+         [KHU VỰC 5] SCRIPT ĐIỀU KHIỂN
+         banner-carousel.js (module) và script.js (logic chính của shop).
+    ===================================================================== -->
+    <script type="module" src="banner-carousel.js"></script>
     <script src="script.js"></script>
 </body>
 </html>
