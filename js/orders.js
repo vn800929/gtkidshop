@@ -12,6 +12,13 @@ import { getFilteredOrdersByMonth, getOrderRecognizedRevenue, getOrderRecognized
 
 const DEFAULT_CN_FREIGHT_K = 20;
 
+export function getOrderShopFreeShipVND(o) {
+    if (!o || o.status === "Đã hủy") return 0;
+    if (!o.freeShip) return 0;
+    const shipK = Math.max(0, Number(o.shipFeeK || 0));
+    return shipK * 1000;
+}
+
 function toLocalDatetimeInputValue(dateObj = new Date()) {
     const pad = n => String(n).padStart(2, "0");
     return `${dateObj.getFullYear()}-${pad(dateObj.getMonth() + 1)}-${pad(dateObj.getDate())}T${pad(dateObj.getHours())}:${pad(dateObj.getMinutes())}`;
@@ -54,9 +61,10 @@ function buildVariantSelectOptions(variants = [], selectedVal = "") {
 
 export function buildShippingCustomerMessage(o) {
     const waybill = (o.vnWaybill || "").trim() || "(chưa có mã)";
-    const isFreeShip = Boolean(o.freeShip);
-    const shipText = isFreeShip ? "0đ phí ship" : "phí ship";
-    return `Hàng đang giao tới mom, mã vận ${waybill} mom thanh toán nốt tiền + ${shipText} cho shipper và để ý điện thoại để shipper gọi, shop cám ơn mom.`;
+    if (o.freeShip) {
+        return `Hàng đang giao tới mom, mã vận ${waybill} đơn đã được shop miễn phí ship, mom thanh toán nốt tiền hàng và để ý điện thoại để shipper gọi, shop cám ơn mom.`;
+    }
+    return `Hàng đang giao tới mom, mã vận ${waybill} mom thanh toán nốt tiền + phí ship cho shipper và để ý điện thoại để shipper gọi, shop cám ơn mom.`;
 }
 
 function getOrderRouteHint(o) {
@@ -65,11 +73,37 @@ function getOrderRouteHint(o) {
     }
     if (o.status === "Đang giao") {
         const shipLabel = o.freeShip
-            ? "Free ship (0đ)"
-            : (o.shipFeeK ? `Ship: ${o.shipFeeK}k` : "Phí ship");
+            ? `Free ship (-${Number(o.shipFeeK || 0)}k)`
+            : "Khách trả ship";
         return `VN -> VN: ${o.vnWaybill || "Chưa nhập"} • ${shipLabel}`;
     }
     return "";
+}
+
+async function copyTextToClipboard(text) {
+    const val = String(text || "");
+    if (!val) return false;
+    try {
+        if (navigator.clipboard && window.isSecureContext) {
+            await navigator.clipboard.writeText(val);
+            return true;
+        }
+    } catch {}
+
+    try {
+        const ta = document.createElement("textarea");
+        ta.value = val;
+        ta.style.position = "fixed";
+        ta.style.left = "-9999px";
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        const ok = document.execCommand("copy");
+        document.body.removeChild(ta);
+        return ok;
+    } catch {
+        return false;
+    }
 }
 
 export function renderOrdersSectionHTML() {
@@ -111,6 +145,10 @@ export function renderOrdersSectionHTML() {
                 `<option value="${st}" ${o.status === st ? "selected" : ""}>${st}</option>`
             ).join("");
             const routeLine = getOrderRouteHint(o);
+            const depositText = formatVND(parseThousandVND(o.deposit));
+            const completedBadge = o.status === "Hoàn thành"
+                ? ` <span style="color:#4ade80;font-weight:600;">• Hoàn thành</span>`
+                : "";
 
             return `
                 <tr>
@@ -119,7 +157,7 @@ export function renderOrdersSectionHTML() {
                         ${routeLine ? `<div class="gt-order-route">${routeLine}</div>` : ""}
                     </td>
                     <td><div class="gt-customer-name">${o.customer}</div></td>
-                    <td><span class="gt-deposit-amount">${formatVND(parseThousandVND(o.deposit))}</span></td>
+                    <td><span class="gt-deposit-amount">${depositText}${completedBadge}</span></td>
                     <td>
                         <div class="gt-action-cell">
                             <select class="gt-status-dropdown ${statusClass}" data-action="row-status" data-id="${o.id}">
@@ -178,6 +216,13 @@ export function renderTrashSectionHTML() {
         : `<tr><td colspan="4" style="text-align:center;padding:30px;color:#94a3b8;">Thùng rác đang trống.</td></tr>`;
 
     return `
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+            <button type="button" class="gt-tool-btn" data-action="back-from-trash">
+                <i class="fa-solid fa-arrow-left"></i> Quay lại đơn hàng
+            </button>
+            <span style="font-size:12px;color:#94a3b8;">Thùng rác (${state.trashOrders.length} đơn)</span>
+        </div>
+
         <div class="gt-table-card">
             <table class="gt-order-table">
                 <thead>
@@ -195,6 +240,7 @@ export function renderTrashSectionHTML() {
 }
 
 function renderShippingRowHTML({ waybillId, waybillVal = "", freeShipId, isFreeShip = false, shipId, shipVal = "" }) {
+    const isEnabled = Boolean(isFreeShip);
     return `
         <div style="display:grid;grid-template-columns:1.6fr auto 1fr;gap:8px;align-items:end;">
             <div>
@@ -202,12 +248,12 @@ function renderShippingRowHTML({ waybillId, waybillVal = "", freeShipId, isFreeS
                 <input type="text" id="${waybillId}" value="${waybillVal}" placeholder="Nhập mã vận đơn VN-VN..." style="width:100%;">
             </div>
             <label style="display:flex;align-items:center;gap:5px;height:36px;padding:0 6px;cursor:pointer;white-space:nowrap;color:#e2e8f0;font-size:12px;">
-                <input type="checkbox" id="${freeShipId}" ${isFreeShip ? "checked" : ""}>
+                <input type="checkbox" id="${freeShipId}" ${isEnabled ? "checked" : ""}>
                 <span>Free ship</span>
             </label>
             <div>
-                <label style="display:block;margin-bottom:4px;color:#c4b5fd;">Phí ship (k đ)</label>
-                <input type="number" step="any" id="${shipId}" value="${isFreeShip ? 0 : (shipVal || "")}" ${isFreeShip ? "disabled" : ""} placeholder="VD: 25" style="width:100%;">
+                <label style="display:block;margin-bottom:4px;color:${isEnabled ? "#c4b5fd" : "#64748b"};">Phí ship (k đ)</label>
+                <input type="number" step="any" id="${shipId}" value="${isEnabled ? (shipVal || "") : ""}" ${isEnabled ? "" : "disabled"} placeholder="${isEnabled ? "VD: 25" : "Khách trả"}" style="width:100%;opacity:${isEnabled ? "1" : "0.5"};cursor:${isEnabled ? "text" : "not-allowed"};">
             </div>
         </div>
     `;
@@ -223,6 +269,7 @@ function renderDetailDynamicFields(o) {
         `;
     }
     if (o.status === "Đang giao") {
+        const msgVal = o.customerMessage || buildShippingCustomerMessage(o);
         return `
             <div class="gt-dynamic-box">
                 ${renderShippingRowHTML({
@@ -231,11 +278,11 @@ function renderDetailDynamicFields(o) {
                     freeShipId: "det-free-ship",
                     isFreeShip: Boolean(o.freeShip),
                     shipId: "det-ship-k",
-                    shipVal: o.shipFeeK ?? ""
+                    shipVal: o.freeShip ? (o.shipFeeK ?? "") : ""
                 })}
                 <div style="margin-top:8px;">
                     <label style="display:block;margin-bottom:4px;color:#94a3b8;font-size:11px;">Tin nhắn báo khách tự động:</label>
-                    <textarea id="det-customer-msg" rows="2" style="width:100%;font-size:12px;background:#0f172a;color:#e2e8f0;border:1px solid #334155;border-radius:6px;padding:6px;">${buildShippingCustomerMessage(o)}</textarea>
+                    <textarea id="det-customer-msg" rows="2" style="width:100%;font-size:12px;background:#0f172a;color:#e2e8f0;border:1px solid #334155;border-radius:6px;padding:6px;">${msgVal}</textarea>
                 </div>
             </div>
         `;
@@ -253,9 +300,12 @@ export function openOrderDetailModal(orderId, openModalFn, closeModalFn, onRende
     const recognizedCost = getOrderRecognizedCost(o);
     const pnl = recognizedRev - recognizedCost;
 
-    const remainingDue = o.status === "Bom hàng"
-        ? Math.max(0, totalSell - depositPaid - Number(o.bomRecoverK || 0) * 1000)
-        : Math.max(0, totalSell - depositPaid);
+    let remainingDue = Math.max(0, totalSell - depositPaid);
+    if (o.status === "Hoàn thành" || o.status === "Đã hủy") {
+        remainingDue = 0;
+    } else if (o.status === "Bom hàng") {
+        remainingDue = Math.max(0, totalSell - depositPaid - Number(o.bomRecoverK || 0) * 1000);
+    }
 
     const statusOpts = ORDER_STATUSES.map(st =>
         `<option value="${st}" ${o.status === st ? "selected" : ""}>${st}</option>`
@@ -308,7 +358,7 @@ export function openOrderDetailModal(orderId, openModalFn, closeModalFn, onRende
 
         <div class="gt-detail-stats">
             <div class="gt-detail-stat-box">
-                <div style="font-size:11px;color:#94a3b8;">Tổng vốn</div>
+                <div style="font-size:11px;color:#94a3b8;">Tổng vốn${o.freeShip && Number(o.shipFeeK || 0) > 0 ? ` (+ship ${o.shipFeeK}k)` : ""}</div>
                 <div style="font-size:14px;font-weight:700;color:#f8fafc;margin-top:4px;">${formatVND(recognizedCost)}</div>
             </div>
             <div class="gt-detail-stat-box">
@@ -333,8 +383,9 @@ export function openOrderDetailModal(orderId, openModalFn, closeModalFn, onRende
         </div>
 
         <div style="margin-top:12px;display:flex;justify-content:space-between;align-items:center;">
-            <div style="display:flex;gap:14px;font-size:12px;color:#94a3b8;">
-                <span style="cursor:pointer;" id="btn-copy-summary"><i class="fa-regular fa-copy"></i> Báo khách</span>
+            <div style="display:flex;gap:14px;font-size:12px;color:#94a3b8;align-items:center;">
+                <span style="cursor:pointer;color:#e2e8f0;" id="btn-copy-summary"><i class="fa-regular fa-copy"></i> Báo khách</span>
+                <span id="copy-feedback-label" style="color:#4ade80;font-size:11px;"></span>
                 <span style="cursor:pointer;" id="btn-print-order"><i class="fa-solid fa-print"></i> In đơn</span>
             </div>
             <button type="button" class="gt-tool-btn btn-trash" id="btn-move-trash">
@@ -344,56 +395,61 @@ export function openOrderDetailModal(orderId, openModalFn, closeModalFn, onRende
         `
     );
 
-    const refreshMsgPreview = () => {
-        const msgBox = document.getElementById("det-customer-msg");
-        if (msgBox) {
-            msgBox.value = buildShippingCustomerMessage(o);
-        }
-    };
-
     document.getElementById("det-status")?.addEventListener("change", (e) => {
         o.status = e.target.value;
         if (o.status === "Đang giao") {
             const msg = buildShippingCustomerMessage(o);
-            navigator.clipboard?.writeText(msg);
+            o.customerMessage = msg;
+            copyTextToClipboard(msg);
         }
         persistOrders();
         onRender();
         openOrderDetailModal(orderId, openModalFn, closeModalFn, onRender);
     });
 
-    const syncDetailShipping = () => {
+    const syncDetailShipping = (shouldReopenModal = false) => {
         o.cnWaybill = document.getElementById("det-cn-waybill")?.value.trim() ?? o.cnWaybill;
         o.vnWaybill = document.getElementById("det-vn-waybill")?.value.trim() ?? o.vnWaybill;
 
         const freeCb = document.getElementById("det-free-ship");
         const shipInp = document.getElementById("det-ship-k");
         if (freeCb) {
-            o.freeShip = Boolean(freeCb.checked);
-            if (o.freeShip) {
+            const checked = Boolean(freeCb.checked);
+            o.freeShip = checked;
+            if (!checked) {
                 o.shipFeeK = 0;
-                if (shipInp) {
-                    shipInp.value = 0;
-                    shipInp.disabled = true;
-                }
             } else if (shipInp) {
-                shipInp.disabled = false;
-                o.shipFeeK = Number(shipInp.value || 0);
+                o.shipFeeK = Math.max(0, Number(shipInp.value || 0));
             }
-        } else if (shipInp) {
-            o.shipFeeK = Number(shipInp.value || 0);
         }
 
         o.customerMessage = buildShippingCustomerMessage(o);
-        refreshMsgPreview();
         persistOrders();
         onRender();
+
+        if (shouldReopenModal) {
+            openOrderDetailModal(orderId, openModalFn, closeModalFn, onRender);
+        } else {
+            const msgBox = document.getElementById("det-customer-msg");
+            if (msgBox) msgBox.value = o.customerMessage;
+        }
     };
 
-    document.getElementById("det-cn-waybill")?.addEventListener("input", syncDetailShipping);
-    document.getElementById("det-vn-waybill")?.addEventListener("input", syncDetailShipping);
-    document.getElementById("det-free-ship")?.addEventListener("change", syncDetailShipping);
-    document.getElementById("det-ship-k")?.addEventListener("input", syncDetailShipping);
+    document.getElementById("det-cn-waybill")?.addEventListener("input", () => syncDetailShipping(false));
+    document.getElementById("det-vn-waybill")?.addEventListener("input", () => {
+        o.vnWaybill = document.getElementById("det-vn-waybill")?.value.trim() || "";
+        o.customerMessage = buildShippingCustomerMessage(o);
+        const msgBox = document.getElementById("det-customer-msg");
+        if (msgBox) msgBox.value = o.customerMessage;
+        persistOrders();
+        onRender();
+    });
+    document.getElementById("det-customer-msg")?.addEventListener("input", (e) => {
+        o.customerMessage = e.target.value;
+        persistOrders();
+    });
+    document.getElementById("det-free-ship")?.addEventListener("change", () => syncDetailShipping(true));
+    document.getElementById("det-ship-k")?.addEventListener("input", () => syncDetailShipping(true));
 
     document.getElementById("btn-save-bom")?.addEventListener("click", () => {
         o.status = "Bom hàng";
@@ -416,6 +472,8 @@ export function openOrderDetailModal(orderId, openModalFn, closeModalFn, onRende
             status: "Chờ đặt",
             deposit: 0,
             depositK: 0,
+            freeShip: false,
+            shipFeeK: 0,
             totalAmount: liqPrice,
             unitPriceK: liqPrice / 1000,
             note: `Hàng thanh lý từ đơn bom ${o.code}`
@@ -425,11 +483,20 @@ export function openOrderDetailModal(orderId, openModalFn, closeModalFn, onRende
         onRender();
     });
 
-    document.getElementById("btn-copy-summary")?.addEventListener("click", () => {
+    document.getElementById("btn-copy-summary")?.addEventListener("click", async () => {
+        const customBoxVal = document.getElementById("det-customer-msg")?.value?.trim();
         const txt = o.status === "Đang giao"
-            ? buildShippingCustomerMessage(o)
+            ? (customBoxVal || o.customerMessage || buildShippingCustomerMessage(o))
             : `Mã đơn ${o.code} - ${o.productName} (${variantSummary}) x${o.qty || 1} | Tổng: ${formatVND(o.totalAmount)} | Đã cọc: ${formatVND(o.deposit)} | Trạng thái: ${o.status}`;
-        navigator.clipboard?.writeText(txt);
+
+        const copied = await copyTextToClipboard(txt);
+        const fbEl = document.getElementById("copy-feedback-label");
+        if (fbEl) {
+            fbEl.innerText = copied ? "Đã copy tin nhắn!" : "Không copy được";
+            setTimeout(() => {
+                if (fbEl) fbEl.innerText = "";
+            }, 2000);
+        }
     });
 
     document.getElementById("btn-print-order")?.addEventListener("click", () => window.print());
@@ -691,12 +758,11 @@ export function openCreateOrderModal(openModalFn, closeModalFn, onRender) {
         const updateMsgAndState = () => {
             const isFree = Boolean(freeCb?.checked);
             if (shipInp) {
-                if (isFree) {
-                    shipInp.value = 0;
-                    shipInp.disabled = true;
-                } else {
-                    shipInp.disabled = false;
-                }
+                shipInp.disabled = !isFree;
+                shipInp.style.opacity = isFree ? "1" : "0.5";
+                shipInp.style.cursor = isFree ? "text" : "not-allowed";
+                shipInp.placeholder = isFree ? "VD: 25" : "Khách trả";
+                if (!isFree) shipInp.value = "";
             }
             if (msgBox) {
                 msgBox.value = buildShippingCustomerMessage({
@@ -771,7 +837,7 @@ export function openCreateOrderModal(openModalFn, closeModalFn, onRender) {
         const statusVal = document.getElementById("f-status").value;
         const vnWaybillVal = document.getElementById("f-extra-vn-waybill")?.value.trim() || "";
         const freeShipVal = Boolean(document.getElementById("f-extra-free-ship")?.checked);
-        const shipFeeKVal = freeShipVal ? 0 : Number(document.getElementById("f-extra-ship-k")?.value || 0);
+        const shipFeeKVal = freeShipVal ? Math.max(0, Number(document.getElementById("f-extra-ship-k")?.value || 0)) : 0;
 
         const totalAmount = unitPriceVND * qty;
         const costAmount = (cnyToVnd(costCNY) + cnFreightK * 1000) * qty;
@@ -812,7 +878,7 @@ export function openCreateOrderModal(openModalFn, closeModalFn, onRender) {
 
         state.orders.unshift(newOrder);
         if (statusVal === "Đang giao") {
-            navigator.clipboard?.writeText(newOrder.customerMessage);
+            copyTextToClipboard(newOrder.customerMessage);
         }
 
         persistOrders();

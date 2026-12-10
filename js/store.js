@@ -124,6 +124,13 @@ export function persistSettings() {
     saveJSON("gt_kid_settings", state.settings);
 }
 
+export function reloadStoreFromStorage() {
+    state.products = loadJSON("gt_kid_products", defaultProducts);
+    state.orders = loadJSON("gt_kid_orders", defaultOrders);
+    state.trashOrders = loadJSON("gt_kid_trash_orders", []);
+    state.settings = loadJSON("gt_kid_settings", defaultSettings);
+}
+
 export function formatVND(num) {
     return Math.round(Number(num || 0)).toLocaleString("vi-VN") + "đ";
 }
@@ -151,11 +158,11 @@ export function generateNextOrderCode(monthYM = "2026-12") {
     const nextSeq = (sameMonthCodes.length > 0 ? Math.max(...sameMonthCodes) : 0) + 1;
     return `${prefix}${String(nextSeq).padStart(3, "0")}`;
 }
+
 export function parseThousandVND(rawValue) {
     if (rawValue === null || rawValue === undefined || rawValue === "") return 0;
     const cleaned = String(rawValue).replace(/[^\d.-]/g, "").trim();
     const num = Number(cleaned);
     if (!Number.isFinite(num) || num <= 0) return 0;
-    // Nhập kiểu 10 -> 10.000đ, 450 -> 450.000đ; nếu lỡ gõ >= 1000 thì giữ nguyên
     return num < 1000 ? Math.round(num * 1000) : Math.round(num);
 }

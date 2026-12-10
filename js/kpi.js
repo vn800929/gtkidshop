@@ -1,19 +1,72 @@
-import { state, formatVND, persistSettings } from "./store.js";
+import { state, formatVND, persistSettings, cnyToVnd } from "./store.js";
+import { getOrderShopFreeShipVND } from "./orders.js";
+
+const DEFAULT_CN_FREIGHT_K = 20;
+
+function findStockProductForOrder(o) {
+    if (!o || !Array.isArray(state.products)) return null;
+    if (o.productId != null) {
+        const byId = state.products.find(p => String(p.id) === String(o.productId));
+        if (byId) return byId;
+    }
+    const cleanOrderName = String(o.productName || "")
+        .replace(/^\(Mua kèm\)\s*/i, "")
+        .replace(/\s*\(\+\d+\s*món\)$/i, "")
+        .trim()
+        .toLowerCase();
+    if (!cleanOrderName) return null;
+    return state.products.find(p => String(p.name || "").trim().toLowerCase() === cleanOrderName) || null;
+}
+
+export function getOrderBaseMerchandiseCost(o) {
+    if (!o || o.status === "Đã hủy") return 0;
+
+    const qty = Math.max(1, Number(o.qty || 1));
+    const cnFreightK = (o.cnFreightK === "" || o.cnFreightK == null)
+        ? DEFAULT_CN_FREIGHT_K
+        : Math.max(0, Number(o.cnFreightK || 0));
+
+    // Nếu đơn đã lưu sẵn costAmount > 0 thì dùng trực tiếp
+    const savedCost = Number(o.costAmount || 0);
+    if (savedCost > 0) return savedCost;
+
+    // Nếu có costCNY thì tính theo tỷ giá + cước TQ-VN (mặc định 20k/cái)
+    const costCNY = Number(o.costCNY || 0);
+    if (costCNY > 0) {
+        return (cnyToVnd(costCNY) + cnFreightK * 1000) * qty;
+    }
+
+    // Nếu là đơn từ giỏ hàng/kho chưa lưu costAmount: dò sản phẩm trong kho mẫu
+    const matchedStock = findStockProductForOrder(o);
+    if (matchedStock) {
+        if (Number(matchedStock.costCNY || 0) > 0) {
+            return (cnyToVnd(Number(matchedStock.costCNY)) + cnFreightK * 1000) * qty;
+        }
+        if (Number(matchedStock.cost || 0) > 0) {
+            return (Number(matchedStock.cost) + cnFreightK * 1000) * qty;
+        }
+    }
+
+    // Fallback: chỉ có cước TQ-VN mặc định 20k/cái khi chưa có giá vốn gốc
+    return cnFreightK * 1000 * qty;
+}
 
 export function getOrderRecognizedRevenue(o) {
     if (!o || o.status === "Đã hủy") return 0;
-    if (o.status === "Hoàn thành") return Number(o.totalAmount || 0);
-    if (o.status === "Bom hàng") return Number(o.deposit || 0) + Number(o.bomRecoverK || 0) * 1000;
-    return Number(o.deposit || 0);
+    const shopShipCost = getOrderShopFreeShipVND(o);
+    if (o.status === "Hoàn thành") return Math.max(0, Number(o.totalAmount || 0) - shopShipCost);
+    if (o.status === "Bom hàng") return Math.max(0, Number(o.deposit || 0) + Number(o.bomRecoverK || 0) * 1000 - shopShipCost);
+    return Math.max(0, Number(o.deposit || 0) - shopShipCost);
 }
 
 export function getOrderRecognizedCost(o) {
     if (!o || o.status === "Đã hủy") return 0;
-    const baseCost = Number(o.costAmount || 0);
+    const baseCost = getOrderBaseMerchandiseCost(o);
+    const shopShipCost = getOrderShopFreeShipVND(o);
     if (o.status === "Bom hàng") {
-        return baseCost + Number(o.bomReturnShipK || 0) * 1000 + Number(o.bomSecondShipK || 0) * 1000;
+        return baseCost + shopShipCost + Number(o.bomReturnShipK || 0) * 1000 + Number(o.bomSecondShipK || 0) * 1000;
     }
-    return baseCost;
+    return baseCost + shopShipCost;
 }
 
 export function getFilteredOrdersByMonth() {

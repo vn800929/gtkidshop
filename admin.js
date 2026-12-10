@@ -1,4 +1,4 @@
-import { state, persistOrders } from "./js/store.js";
+import { state, persistOrders, reloadStoreFromStorage } from "./js/store.js";
 import { renderTopDashboardHTML, applySettingsFromInputs } from "./js/kpi.js";
 import { renderStockSectionHTML, bindStockEvents, deleteStockItem } from "./js/stock.js";
 import {
@@ -64,7 +64,13 @@ function renderAdminApp() {
     });
 }
 
-// Expose các hàm gọi từ HTML header / modal
+function reloadAdminData() {
+    reloadStoreFromStorage();
+    renderAdminApp();
+}
+
+window.reloadOrdersData = reloadAdminData;
+
 window.switchAdminSection = (sec) => {
     state.activeSection = sec;
     renderAdminApp();
@@ -95,7 +101,8 @@ window.closeInfoModal = (event, forceClose) => {
     }
 };
 
-// Event delegation cho toàn bộ nút/select trong nội dung chính
+document.getElementById("btn-reload-data")?.addEventListener("click", reloadAdminData);
+
 document.getElementById("gt-admin-content")?.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-action]");
     if (!btn) return;
@@ -110,6 +117,11 @@ document.getElementById("gt-admin-content")?.addEventListener("click", (e) => {
         openOrderDetailModal(btn.dataset.id, openInfoModal, closeInfoModal, renderAdminApp);
     } else if (action === "delete-stock") {
         deleteStockItem(Number(btn.dataset.index), renderAdminApp);
+    } else if (action === "back-from-trash") {
+        state.activeSection = "orders";
+        renderAdminApp();
+    } else if (action === "reload-data") {
+        reloadAdminData();
     } else if (action === "restore-trash") {
         const [item] = state.trashOrders.splice(Number(btn.dataset.index), 1);
         if (item) state.orders.unshift(item);
@@ -143,5 +155,4 @@ document.getElementById("gt-admin-content")?.addEventListener("change", (e) => {
 
 document.getElementById("filter-month")?.addEventListener("change", renderAdminApp);
 
-// Khởi chạy
 renderAdminApp();

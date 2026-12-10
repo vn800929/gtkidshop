@@ -105,6 +105,49 @@ const TAG_PRESETS = [
     { value: "Sale|tag-sale", label: "Sale" }
 ];
 
+function pad2(n) {
+    return String(n).padStart(2, "0");
+}
+
+function formatDateInputValue(dateObj) {
+    return `${dateObj.getFullYear()}-${pad2(dateObj.getMonth() + 1)}-${pad2(dateObj.getDate())}`;
+}
+
+function buildHourOptions(selectedHour = "00") {
+    return Array.from({ length: 24 }, (_, h) => {
+        const val = pad2(h);
+        return `<option value="${val}" ${val === String(selectedHour) ? "selected" : ""}>${val}h</option>`;
+    }).join("");
+}
+
+function buildMinuteOptions(selectedMin = "00") {
+    const mins = ["00", "15", "30", "45", "59"];
+    const cur = String(selectedMin);
+    if (!mins.includes(cur)) mins.unshift(cur);
+    return mins.map(m => `<option value="${m}" ${m === cur ? "selected" : ""}>${m}p</option>`).join("");
+}
+
+function splitDateTimeParts(rawVal, fallbackDate = "", fallbackHour = "00", fallbackMin = "00") {
+    if (!rawVal) return { date: fallbackDate, hour: fallbackHour, minute: fallbackMin };
+    const d = new Date(rawVal);
+    if (Number.isNaN(d.getTime())) {
+        return { date: fallbackDate, hour: fallbackHour, minute: fallbackMin };
+    }
+    return {
+        date: formatDateInputValue(d),
+        hour: pad2(d.getHours()),
+        minute: pad2(d.getMinutes())
+    };
+}
+
+function combineDateTimeInputs(dateId, hourId, minId) {
+    const dateVal = document.getElementById(dateId)?.value || "";
+    if (!dateVal) return "";
+    const h = document.getElementById(hourId)?.value || "00";
+    const m = document.getElementById(minId)?.value || "00";
+    return `${dateVal}T${h}:${m}:00`;
+}
+
 export function loadSaleCampaign() {
     try {
         const raw = localStorage.getItem(SALE_STORAGE_KEY);
@@ -316,6 +359,12 @@ export function renderStockSectionHTML() {
         t => `<option value="${t.value}" ${t.value === formTagValue ? "selected" : ""}>${t.label}</option>`
     ).join("");
 
+    const now = new Date();
+    const todayStr = formatDateInputValue(now);
+    const plus7Str = formatDateInputValue(new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000));
+    const startParts = splitDateTimeParts(campaign.startAt, todayStr, pad2(now.getHours()), "00");
+    const endParts = splitDateTimeParts(campaign.endAt, plus7Str, "23", "59");
+
     const filtered = getFilteredStockItems();
     const totalPages = Math.max(1, Math.ceil(filtered.length / ITEMS_PER_PAGE));
     if (currentStockPage > totalPages) currentStockPage = totalPages;
@@ -382,6 +431,8 @@ export function renderStockSectionHTML() {
     const labelStyle = `font-size:12px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;`;
     const inputStyle = `width:100%;height:38px;box-sizing:border-box;`;
     const hintStyle = `font-size:11px;line-height:1.2;min-height:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;`;
+    const pickerRowStyle = `display:grid;grid-template-columns:1.35fr 0.8fr 0.8fr;gap:4px;min-width:0;`;
+    const pickerCtrlStyle = `height:38px;background:#0f172a;color:#e2e8f0;border:1px solid #334155;border-radius:6px;padding:0 6px;font-size:12px;min-width:0;box-sizing:border-box;`;
 
     return `
         <div class="gt-dark-panel" style="margin-bottom:16px;">
@@ -489,7 +540,7 @@ export function renderStockSectionHTML() {
                     </label>
                 </div>
 
-                <div style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px 14px;align-items:end;">
+                <div style="display:grid;grid-template-columns:1.1fr 0.7fr 1.6fr 1.6fr 0.9fr;gap:12px 14px;align-items:end;">
                     <div style="${fieldStyle}">
                         <label style="${labelStyle}">Phạm vi áp dụng</label>
                         <select id="sale-scope" style="${inputStyle}">
@@ -504,13 +555,30 @@ export function renderStockSectionHTML() {
                     </div>
 
                     <div style="${fieldStyle}">
-                        <label style="${labelStyle}">Bắt đầu từ</label>
-                        <input type="datetime-local" id="sale-start" value="${campaign.startAt}" style="${inputStyle}">
+                        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                            <label style="${labelStyle}">Bắt đầu từ</label>
+                            <button type="button" id="btn-sale-start-now" style="background:none;border:none;color:#818cf8;cursor:pointer;font-size:11px;padding:0;">Hôm nay</button>
+                        </div>
+                        <div style="${pickerRowStyle}">
+                            <input type="date" id="sale-start-date" value="${startParts.date}" style="${pickerCtrlStyle}">
+                            <select id="sale-start-hour" style="${pickerCtrlStyle}">${buildHourOptions(startParts.hour)}</select>
+                            <select id="sale-start-min" style="${pickerCtrlStyle}">${buildMinuteOptions(startParts.minute)}</select>
+                        </div>
                     </div>
 
                     <div style="${fieldStyle}">
-                        <label style="${labelStyle}">Kết thúc lúc (tự hoàn giá gốc)</label>
-                        <input type="datetime-local" id="sale-end" value="${campaign.endAt}" style="${inputStyle}">
+                        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                            <label style="${labelStyle}">Kết thúc lúc</label>
+                            <span style="display:flex;gap:8px;">
+                                <button type="button" id="btn-sale-end-3d" style="background:none;border:none;color:#818cf8;cursor:pointer;font-size:11px;padding:0;">+3 ngày</button>
+                                <button type="button" id="btn-sale-end-7d" style="background:none;border:none;color:#818cf8;cursor:pointer;font-size:11px;padding:0;">+7 ngày</button>
+                            </span>
+                        </div>
+                        <div style="${pickerRowStyle}">
+                            <input type="date" id="sale-end-date" value="${endParts.date}" style="${pickerCtrlStyle}">
+                            <select id="sale-end-hour" style="${pickerCtrlStyle}">${buildHourOptions(endParts.hour)}</select>
+                            <select id="sale-end-min" style="${pickerCtrlStyle}">${buildMinuteOptions(endParts.minute)}</select>
+                        </div>
                     </div>
 
                     <div style="${fieldStyle}">
@@ -520,7 +588,7 @@ export function renderStockSectionHTML() {
                     </div>
                 </div>
                 <div style="font-size:11px;color:#94a3b8;margin-top:8px;">
-                    * Giá gốc luôn được bảo toàn. Quá giờ kết thúc, giá trên Admin và trang Shop tự nhảy về giá gốc.
+* Giá gốc luôn được bảo toàn. Quá giờ kết thúc, giá trên Admin và trang Shop tự nhảy về giá gốc.
                 </div>
             `}
         </div>
@@ -730,12 +798,35 @@ export function bindStockEvents(onRender, onBackToOrders) {
         onRender();
     });
 
+    const shiftEndByDays = (days) => {
+        const startDateStr = document.getElementById("sale-start-date")?.value;
+        const base = startDateStr ? new Date(`${startDateStr}T00:00:00`) : new Date();
+        const target = new Date(base.getTime() + days * 24 * 60 * 60 * 1000);
+        const endDateEl = document.getElementById("sale-end-date");
+        const endHourEl = document.getElementById("sale-end-hour");
+        const endMinEl = document.getElementById("sale-end-min");
+        if (endDateEl) endDateEl.value = formatDateInputValue(target);
+        if (endHourEl) endHourEl.value = "23";
+        if (endMinEl) endMinEl.value = "59";
+    };
+
+    document.getElementById("btn-sale-start-now")?.addEventListener("click", () => {
+        const now = new Date();
+        const startDateEl = document.getElementById("sale-start-date");
+        const startHourEl = document.getElementById("sale-start-hour");
+        if (startDateEl) startDateEl.value = formatDateInputValue(now);
+        if (startHourEl) startHourEl.value = pad2(now.getHours());
+    });
+
+    document.getElementById("btn-sale-end-3d")?.addEventListener("click", () => shiftEndByDays(3));
+    document.getElementById("btn-sale-end-7d")?.addEventListener("click", () => shiftEndByDays(7));
+
     document.getElementById("btn-save-sale-campaign")?.addEventListener("click", () => {
         const active = Boolean(document.getElementById("sale-active-toggle")?.checked);
         const scope = document.getElementById("sale-scope")?.value || "all";
         const percent = Number(document.getElementById("sale-percent")?.value || 0);
-        const startAt = document.getElementById("sale-start")?.value || "";
-        const endAt = document.getElementById("sale-end")?.value || "";
+        const startAt = combineDateTimeInputs("sale-start-date", "sale-start-hour", "sale-start-min");
+        const endAt = combineDateTimeInputs("sale-end-date", "sale-end-hour", "sale-end-min");
         const selectedSkus = Array.from(document.querySelectorAll(".sale-sku-checkbox:checked"))
             .map(cb => cb.value)
             .filter(Boolean);
