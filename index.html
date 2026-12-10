@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Shop GT Kid - Thời Trang & Phụ Kiện Trẻ Em</title>
+    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+<body>
+
+    <!-- 1. HEADER & THANH CÔNG CỤ TRÊN CÙNG -->
+    <header class="site-header">
+        <div class="container">
+            <div class="top-utility">
+                <div class="utility-links">
+                    <a href="#footer-contact" class="social-icon" title="Email hỗ trợ"><i class="fa-solid fa-envelope"></i></a>
+                    <a href="#footer-contact" class="social-icon" title="LINE / Zalo"><i class="fa-solid fa-comment-dots"></i></a>
+                    <a href="#footer-contact" class="social-icon" title="Fanpage"><i class="fa-brands fa-facebook-f"></i></a>
+                    <span class="divider">|</span>
+<a href="#" class="cart-btn" onclick="openCartPage(event)"><i class="fa-solid fa-cart-shopping"></i> Giỏ hàng (<span id="cart-count">1</span>)</a>                    <span class="divider">|</span>
+                    <a href="#" onclick="openInfoModal('Tra cứu đơn hàng', 'Nhập mã đơn hoặc số điện thoại để kiểm tra trạng thái đơn hàng của bạn.', event)">Tra cứu đơn</a>
+                    <span class="divider">|</span>
+                    <a href="#" onclick="openInfoModal('Tài khoản thành viên', 'Quản lý thành viên • <strong>Xác thực chính hãng</strong> • <strong>Danh sách yêu thích</strong> • <strong>Lịch sử hỏi đáp</strong> • Đăng nhập / Đăng ký / Đăng xuất.', event)">Đăng nhập / Đăng ký</a>
+                </div>
+                <div class="search-box">
+                    <input type="text" id="search-input" placeholder="Tìm sản phẩm..." onkeyup="searchProducts()">
+                    <button><i class="fa-solid fa-magnifying-glass"></i></button>
+                </div>
+            </div>
+
+            <!-- LOGO Ở GIỮA -->
+            <div class="logo-area" onclick="selectMenu('all', 'Tất cả sản phẩm', null, event)" style="cursor: pointer;">
+                <h1 class="brand-logo">GT Kid</h1>
+                <p class="brand-slogan">Kids clothing & Goods</p>
+            </div>
+
+            <!-- MENU DANH MỤC 2 HÀNG CÓ DROPDOWN SỔ XUỐNG -->
+            <nav class="main-nav" id="dynamic-nav">
+                <!-- Render tự động từ script.js để dễ quản lý cây menu đa cấp -->
+            </nav>
+        </div>
+    </header>
+
+    <!-- 2. PHẦN THÂN CHÍNH (CHIA 2 CỘT) -->
+    <main class="container main-layout">
+        <!-- CỘT TRÁI (SIDEBAR ĐỘNG) -->
+        <aside class="sidebar">
+            <h2 class="sidebar-title" id="sidebar-heading">Tất cả sản phẩm</h2>
+            <ul class="sidebar-menu" id="sidebar-sublist">
+                <li><a href="#" class="active" onclick="filterSub('all', event)">Toàn bộ sản phẩm</a></li>
+                <li><a href="#" onclick="filterSub('order', event)">Hàng Order</a></li>
+                <li><a href="#" onclick="filterSub('ready', event)">Hàng có sẵn</a></li>
+            </ul>
+        </aside>
+
+        <!-- CỘT PHẢI (BANNER ĐỘNG + BỘ LỌC + LƯỚI SẢN PHẨM) -->
+        <section class="content-area">
+            <div class="hero-banner" id="category-banner"></div>
+
+            <div class="filter-bar">
+                <button class="btn-filter" onclick="openInfoModal('Lọc nâng cao', 'Lọc theo độ tuổi (Sơ sinh, Bé trai, Bé gái, Trẻ lớn), kích thước, màu sắc và tình trạng còn hàng.', event)">Lọc nâng cao <i class="fa-solid fa-caret-down"></i></button>
+                <div class="sort-controls">
+                    <span>Sắp xếp theo</span>
+                    <select id="sort-select" onchange="sortProducts()">
+                        <option value="newest">Thời gian đăng</option>
+                        <option value="price-asc">Giá: Thấp đến Cao</option>
+                        <option value="price-desc">Giá: Cao đến Thấp</option>
+                    </select>
+                    <button class="btn-order" onclick="toggleSortDirection()" title="Đảo chiều sắp xếp"><i class="fa-solid fa-arrow-down-wide-short"></i></button>
+                </div>
+            </div>
+
+            <div class="product-grid" id="product-list"></div>
+        </section>
+    </main>
+
+    <!-- 3. CHÂN TRANG (FOOTER) GIỐNG MẪU -->
+    <footer class="site-footer" id="footer-contact">
+        <div class="container footer-grid">
+            <div class="footer-col">
+                <h4>Thông tin cửa hàng</h4>
+                <ul>
+                    <li><a href="#" onclick="openInfoModal('Về chúng tôi', 'Shop GT Kid chuyên thời trang, giày dép, phụ kiện và đồ dùng cho bé, tuyển chọn kỹ từng chất liệu.', event)">Về chúng tôi</a></li>
+                    <li><a href="#" onclick="openInfoModal('Xác thực chính hãng', 'Kiểm tra mã tem/đơn hàng để đảm bảo sản phẩm chính hãng.', event)">Xác thực chính hãng</a></li>
+                    <li><a href="#" onclick="openInfoModal('Chính sách bảo mật', 'Cam kết bảo mật thông tin cá nhân và lịch sử đặt hàng của khách hàng.', event)">Chính sách bảo mật</a></li>
+                    <li><a href="#" onclick="openInfoModal('Điều khoản bảo mật website', 'Quy định thu thập và sử dụng dữ liệu trên website.', event)">Điều khoản bảo mật website</a></li>
+                </ul>
+            </div>
+            <div class="footer-col">
+                <h4>Hỗ trợ khách hàng</h4>
+                <ul>
+                    <li><a href="#" onclick="openInfoModal('Hướng dẫn mua sắm & thanh toán', 'Hỗ trợ đặt hàng online, chuyển khoản, đặt cọc và thanh toán khi nhận hàng (COD).', event)">Hướng dẫn mua sắm & thanh toán</a></li>
+                    <li><a href="#" onclick="openInfoModal('Đổi trả hàng', 'Hỗ trợ đổi trả theo chính sách shop với sản phẩm còn nguyên tem mác, chưa qua sử dụng.', event)">Đổi trả hàng</a></li>
+                    <li><a href="#" onclick="openInfoModal('Quản lý thành viên & Lịch sử hỏi đáp', 'Xem lại đơn hàng, danh sách yêu thích và các câu hỏi tư vấn size/chất liệu.', event)">Quản lý thành viên & Lịch sử hỏi đáp</a></li>
+                </ul>
+            </div>
+            <div class="footer-col">
+                <h4>Liên hệ & Tư vấn</h4>
+                <p>Có thắc mắc về sản phẩm vui lòng liên hệ:</p>
+                <p>Email CSKH: <strong>gtkid.service@example.com</strong></p>
+                <p>Hoặc nhắn tin trực tiếp qua Fanpage / LINE / Zalo của shop.</p>
+                <p><a href="#" onclick="openInfoModal('Thông tin CSKH trực tuyến', 'Giờ hỗ trợ trực tuyến: Thứ 2 - Chủ nhật. Vui lòng để lại mã sản phẩm để được báo size nhanh.', event)">Thông tin CSKH trực tuyến</a></p>
+            </div>
+        </div>
+        <div class="footer-bottom">
+            <div class="container">
+                © Shop GT Kid - Kids clothing & Goods. All rights reserved.
+            </div>
+        </div>
+    </footer>
+
+    <!-- HỘP THOẠI THÔNG TIN NHANH (MODAL) -->
+    <div class="info-modal-backdrop" id="info-modal" onclick="closeInfoModal(event)">
+        <div class="info-modal-box">
+            <div class="info-modal-header">
+                <h3 id="modal-title">Thông báo</h3>
+                <button onclick="closeInfoModal(null, true)">&times;</button>
+            </div>
+            <div class="info-modal-body" id="modal-body"></div>
+        </div>
+    </div>
+
+    <script src="script.js"></script>
+</body>
+</html>
