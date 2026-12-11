@@ -932,8 +932,22 @@ function searchProducts() {
 
 
 /* ============================================================================
-   [PHẦN 7] HIỂN THỊ LƯỚI SẢN PHẨM (Ô VUÔNG SIZE + GIÁ CĂN GIỮA)
+   [PHẦN 7] HIỂN THỊ LƯỚI SẢN PHẨM (Ô VUÔNG SIZE + TAG SẴN KHO + GIÁ CĂN GIỮA)
 ============================================================================ */
+function isProductReadyStock(item) {
+    if (!item || typeof item !== "object") return false;
+    const qty = Number(item.readyStockQty ?? item.stockQty ?? 0);
+    const hasFlag = Boolean(item.isReadyStock || item.readyStock || item.hasReadyStock);
+    const tagText = String(item.tag || "").toLowerCase();
+    return hasFlag || qty > 0 || tagText.includes("sẵn kho");
+}
+
+function getReadyStockQty(item) {
+    if (!isProductReadyStock(item)) return 0;
+    const qty = Number(item.readyStockQty ?? item.stockQty ?? 0);
+    return qty > 0 ? qty : 1;
+}
+
 function extractProductSizeBadges(item) {
     const rawSources = [];
 
@@ -950,7 +964,6 @@ function extractProductSizeBadges(item) {
         const str = String(src || "").trim();
         if (!str) continue;
 
-        // Tách riêng từng số size (ví dụ: 66, 73, 80, 90, 100, 110, 120, 130, 140)
         const matches = str.match(/(?<!\d)(\d{2,3})(?=\s*(?:cm|kg|t|m)?(?:\b|[^0-9]))/gi);
         if (matches && matches.length > 0) {
             for (const m of matches) {
@@ -985,6 +998,12 @@ function renderProducts(list) {
                </div>`
             : `<div class="product-size-boxes"><span class="size-box-item">Free</span></div>`;
 
+        const readyStock = isProductReadyStock(item);
+        const readyQty = getReadyStockQty(item);
+        const readyBadgeHTML = readyStock
+            ? `<span class="gt-tb-ready-badge">Sẵn kho (${readyQty})</span>`
+            : "";
+
         const priceHTML = item.oldPrice
             ? `
                 <div class="product-price-center">
@@ -1003,6 +1022,7 @@ function renderProducts(list) {
                 <div class="product-img">
                     <img src="${item.img}" alt="${item.name}">
                     ${item.tag ? `<span class="${item.tagClass}">${item.tag}</span>` : ""}
+                    ${readyBadgeHTML}
                 </div>
                 <div class="product-info product-info-center">
                     <h3 class="product-name">${item.name}</h3>
@@ -1016,8 +1036,177 @@ function renderProducts(list) {
 
 
 /* ============================================================================
-   [PHẦN 8] TRANG CHI TIẾT SẢN PHẨM & CHỌN SIZE / MUA KÈM
+   [PHẦN 8] TRANG CHI TIẾT SẢN PHẨM KIỂU TAOBAO & CHỌN MÀU / SIZE NHẢY GIÁ
 ============================================================================ */
+let detailSelectionState = {
+    productId: null,
+    selectedColor: "",
+    selectedSize: "",
+    activeImage: ""
+};
+
+function parseProductColorsAndSizes(item) {
+    const colorSet = new Set();
+    const sizeSet = new Set();
+
+    if (item.colorsRaw && String(item.colorsRaw).trim()) {
+        String(item.colorsRaw).split(/[\n,;]+/).map(c => c.trim()).filter(Boolean).forEach(c => colorSet.add(c));
+    }
+    if (item.sizesRaw && String(item.sizesRaw).trim()) {
+        String(item.sizesRaw).trim().split(/[\s,;]+/).map(s => s.replace(/^size\s+/i, "").trim()).filter(Boolean).forEach(s => sizeSet.add(s));
+    }
+
+    if (colorSet.size === 0 && sizeSet.size === 0 && Array.isArray(item.variants)) {
+        for (const v of item.variants) {
+            const parts = String(v || "").split(" - ");
+            if (parts.length >= 2) {
+                if (parts[0] && parts[0].trim() !== "Mặc định") colorSet.add(parts[0].trim());
+                const sz = parts[1].replace(/^size\s+/i, "").trim();
+                if (sz) sizeSet.add(sz);
+            } else if (parts[0]) {
+                const raw = parts[0].trim();
+                if (/^(?:size\s*)?\d{2,3}(?:cm)?$|^free\s*size$/i.test(raw)) {
+                    sizeSet.add(raw.replace(/^size\s+/i, "").trim());
+                } else if (raw !== "Mặc định") {
+                    colorSet.add(raw);
+                }
+            }
+        }
+    }
+
+    return {
+        colors: Array.from(colorSet),
+        sizes: Array.from(sizeSet)
+    };
+}
+
+function getDetailDynamicPriceInfo(item, sizeKey = "") {
+    let basePrice = Number(item.basePrice || item.price || 0);
+    const cleanSize = String(sizeKey || "").replace(/^size\s+/i, "").replace(/cm$/i, "").trim();
+
+    if (cleanSize && item.sizePrices && Number(item.sizePrices[cleanSize]) > 0) {
+        basePrice = Number(item.sizePrices[cleanSize]);
+    }
+
+    let campaign = null;
+    try {
+        campaign = JSON.parse(localStorage.getItem("gt_kid_sale_campaign") || "null");
+    } catch {}
+
+    if (campaign && campaign.active && campaign.percent > 0 && campaign.percent < 100) {
+        const now = Date.now();
+        const startMs = campaign.startAt ? new Date(campaign.startAt).getTime() : 0;
+        const endMs = campaign.endAt ? new Date(campaign.endAt).getTime() : Infinity;
+        const matched = campaign.scope === "all" || (Array.isArray(campaign.selectedSkus) && campaign.selectedSkus.includes(item.sku));
+
+        if (now >= startMs && now <= endMs && matched) {
+            const finalPrice = Math.max(1000, Math.round(((basePrice * (100 - campaign.percent)) / 100) / 1000) * 1000);
+            return {
+                finalPrice,
+                oldPrice: basePrice,
+                isOnSale: true,
+                discountPercent: campaign.percent
+            };
+        }
+    }
+
+    return {
+        finalPrice: basePrice,
+        oldPrice: item.oldPrice && Number(item.oldPrice) > basePrice ? Number(item.oldPrice) : null,
+        isOnSale: Boolean(item.oldPrice && Number(item.oldPrice) > basePrice),
+        discountPercent: 0
+    };
+}
+
+function selectDetailGalleryImage(src, thumbEl) {
+    const mainImg = document.getElementById("gt-tb-main-img");
+    if (mainImg && src) {
+        mainImg.src = src;
+        mainImg.style.transformOrigin = "center center";
+        mainImg.style.transform = "scale(1)";
+        detailSelectionState.activeImage = src;
+    }
+    document.querySelectorAll(".gt-tb-thumb-item").forEach(el => el.classList.remove("active"));
+    if (thumbEl) thumbEl.classList.add("active");
+}
+
+function handleDetailImageMouseMove(event, stageEl) {
+    const img = stageEl?.querySelector("img");
+    if (!img) return;
+    const rect = stageEl.getBoundingClientRect();
+    const xPct = Math.max(0, Math.min(100, ((event.clientX - rect.left) / rect.width) * 100));
+    const yPct = Math.max(0, Math.min(100, ((event.clientY - rect.top) / rect.height) * 100));
+    img.style.transformOrigin = `${xPct.toFixed(1)}% ${yPct.toFixed(1)}%`;
+    img.style.transform = "scale(2.1)";
+}
+
+function handleDetailImageMouseLeave(stageEl) {
+    const img = stageEl?.querySelector("img");
+    if (!img) return;
+    img.style.transformOrigin = "center center";
+    img.style.transform = "scale(1)";
+}
+
+function selectDetailColor(colorVal, btnEl) {
+    detailSelectionState.selectedColor = colorVal;
+    document.querySelectorAll(".gt-tb-color-btn").forEach(b => b.classList.remove("active"));
+    if (btnEl) btnEl.classList.add("active");
+
+    const labelEl = document.getElementById("gt-tb-chosen-color");
+    if (labelEl) labelEl.innerText = colorVal || "Chưa chọn";
+
+    const item = products.find(p => p.id === detailSelectionState.productId);
+    if (item) {
+        const { colors } = parseProductColorsAndSizes(item);
+        const colorIdx = colors.indexOf(colorVal);
+        const allImgs = Array.from(new Set([item.img, ...(item.gallery || [])].filter(Boolean)));
+        if (colorIdx >= 0 && allImgs[colorIdx]) {
+            const thumbEls = document.querySelectorAll(".gt-tb-thumb-item");
+            selectDetailGalleryImage(allImgs[colorIdx], thumbEls[colorIdx] || null);
+        }
+    }
+}
+
+function selectDetailSize(sizeVal, btnEl) {
+    const cleanVal = String(sizeVal || "").replace(/^size\s+/i, "").trim();
+    detailSelectionState.selectedSize = cleanVal;
+
+    document.querySelectorAll(".gt-tb-size-btn").forEach(b => b.classList.remove("active"));
+    if (btnEl) btnEl.classList.add("active");
+
+    const labelEl = document.getElementById("gt-tb-chosen-size");
+    if (labelEl) {
+        labelEl.innerText = cleanVal ? (/^\d+$/.test(cleanVal) ? `${cleanVal}cm` : cleanVal) : "Chưa chọn";
+    }
+
+    const item = products.find(p => p.id === detailSelectionState.productId);
+    if (!item) return;
+
+    const priceInfo = getDetailDynamicPriceInfo(item, cleanVal);
+    const salePriceEl = document.getElementById("gt-tb-dynamic-price");
+    const oldPriceWrap = document.getElementById("gt-tb-old-price-wrap");
+    const oldPriceEl = document.getElementById("gt-tb-dynamic-old-price");
+
+    if (salePriceEl) {
+        salePriceEl.innerText = formatVND(priceInfo.finalPrice);
+    }
+    if (oldPriceWrap && oldPriceEl) {
+        if (priceInfo.oldPrice) {
+            oldPriceWrap.style.display = "inline-flex";
+            oldPriceEl.innerText = formatVND(priceInfo.oldPrice);
+        } else {
+            oldPriceWrap.style.display = "none";
+        }
+    }
+}
+
+function changeDetailQty(delta) {
+    const input = document.getElementById("detail-qty");
+    if (!input) return;
+    const cur = parseInt(input.value, 10) || 1;
+    input.value = Math.max(1, cur + delta);
+}
+
 function openProductDetail(productId) {
     syncProductsFromStock();
     const item = products.find(p => p.id === productId);
@@ -1026,8 +1215,40 @@ function openProductDetail(productId) {
     ensureTwoColumnLayout();
     renderSidebar(currentCategory, currentSubName);
 
+    const allImages = Array.from(new Set([item.img, ...(item.gallery || [])].filter(Boolean)));
+    const { colors, sizes } = parseProductColorsAndSizes(item);
+
+    detailSelectionState = {
+        productId: item.id,
+        selectedColor: colors.length === 1 ? colors[0] : "",
+        selectedSize: sizes.length === 1 ? sizes[0] : "",
+        activeImage: allImages[0] || item.img
+    };
+
+    const initialPriceInfo = getDetailDynamicPriceInfo(item, detailSelectionState.selectedSize);
     const isLiked = likedIds.has(item.id);
     const contentArea = document.querySelector(".content-area");
+
+    const readyStock = isProductReadyStock(item);
+    const readyQty = getReadyStockQty(item);
+    const readyStockMetaHTML = readyStock
+        ? `<span class="gt-tb-meta-sep">|</span><span class="gt-tb-stock-pill">● Sẵn kho: <strong>${readyQty}</strong> cái • Hàng Order 7–14 ngày</span>`
+        : "";
+
+    const sizePriceVals = Object.values(item.sizePrices || {}).map(Number).filter(v => v > 0);
+    let initialPriceDisplay = formatVND(initialPriceInfo.finalPrice);
+    if (!detailSelectionState.selectedSize && sizePriceVals.length > 0) {
+        const allPrices = [Number(item.basePrice || item.price || 0), ...sizePriceVals].map(base => {
+            const fake = { ...item, basePrice: base, sizePrices: {} };
+            return getDetailDynamicPriceInfo(fake, "").finalPrice;
+        });
+        const minP = Math.min(...allPrices);
+        const maxP = Math.max(...allPrices);
+        if (maxP > minP) {
+            initialPriceDisplay = `${formatVND(minP)} - ${formatVND(maxP)}`;
+        }
+    }
+
     const detailAddons = getDynamicAddonProducts([item.id], 2);
     const detailAddonHTML = detailAddons.length > 0
         ? `
@@ -1054,6 +1275,53 @@ function openProductDetail(productId) {
         `
         : "";
 
+    const colorsHTML = colors.length > 0
+        ? `
+        <div class="gt-tb-sku-group">
+            <div class="gt-tb-sku-header">
+                <span class="gt-tb-label">Màu sắc / Mẫu :</span>
+                <span class="gt-tb-chosen-val" id="gt-tb-chosen-color">${detailSelectionState.selectedColor || "Vui lòng chọn màu"}</span>
+            </div>
+            <div class="gt-tb-color-grid">
+                ${colors.map((c, idx) => {
+                    const thumbSrc = allImages[idx] || allImages[0] || item.img;
+                    const isActive = detailSelectionState.selectedColor === c;
+                    return `
+                        <button type="button" class="gt-tb-color-btn ${isActive ? "active" : ""}" onclick="selectDetailColor('${c.replace(/'/g, "\\'")}', this)">
+                            <img src="${thumbSrc}" alt="${c}">
+                            <span>${c}</span>
+                        </button>
+                    `;
+                }).join("")}
+            </div>
+        </div>
+        `
+        : "";
+
+    const sizesHTML = sizes.length > 0
+        ? `
+        <div class="gt-tb-sku-group">
+            <div class="gt-tb-sku-header">
+                <span class="gt-tb-label">Kích cỡ (Size) :</span>
+                <span class="gt-tb-chosen-val" id="gt-tb-chosen-size">${detailSelectionState.selectedSize ? (/^\d+$/.test(detailSelectionState.selectedSize) ? `${detailSelectionState.selectedSize}cm` : detailSelectionState.selectedSize) : "Vui lòng chọn size"}</span>
+            </div>
+            <div class="gt-tb-size-grid">
+                ${sizes.map(sz => {
+                    const isActive = detailSelectionState.selectedSize === sz;
+                    const displaySz = /^\d+$/.test(sz) ? `${sz}cm` : sz;
+                    const hasCustomPrice = item.sizePrices && Number(item.sizePrices[sz]) > 0;
+                    return `
+                        <button type="button" class="gt-tb-size-btn ${isActive ? "active" : ""}" data-size="${sz.replace(/"/g, "&quot;")}" onclick="selectDetailSize('${sz.replace(/'/g, "\\'")}', this)">
+                            ${displaySz}
+                            ${hasCustomPrice ? `<span class="gt-tb-size-dot" title="Có giá riêng theo size"></span>` : ""}
+                        </button>
+                    `;
+                }).join("")}
+            </div>
+        </div>
+        `
+        : "";
+
     contentArea.innerHTML = `
         <div class="detail-back-bar">
             <button type="button" class="btn-back-list" onclick="selectMenu('${currentCategory}', ${currentSubName ? `'${currentSubName.replace(/'/g, "\\'")}'` : "null"}, event)">
@@ -1061,58 +1329,91 @@ function openProductDetail(productId) {
             </button>
         </div>
 
-        <div class="pdetail-top">
-            <div class="pdetail-left">
-                <div class="pdetail-main-img">
-                    <img src="${item.img}" alt="${item.name}">
+        <div class="gt-tb-detail-card">
+            <div class="gt-tb-gallery-col">
+                <div class="gt-tb-gallery-stage">
+                    <div class="gt-tb-thumb-rail">
+                        ${allImages.map((src, idx) => `
+                            <div class="gt-tb-thumb-item ${idx === 0 ? "active" : ""}" onmouseenter="selectDetailGalleryImage('${src}', this)" onclick="selectDetailGalleryImage('${src}', this)">
+                                <img src="${src}" alt="Ảnh ${idx + 1}">
+                            </div>
+                        `).join("")}
+                    </div>
+
+                    <div class="gt-tb-main-stage" onmousemove="handleDetailImageMouseMove(event, this)" onmouseleave="handleDetailImageMouseLeave(this)">
+                        <img id="gt-tb-main-img" src="${allImages[0] || item.img}" alt="${item.name}">
+                        ${item.tag ? `<span class="gt-tb-main-badge ${item.tagClass || ""}">${item.tag}</span>` : ""}
+                        ${readyStock ? `<span class="gt-tb-ready-badge-detail">Sẵn kho (${readyQty})</span>` : ""}
+                    </div>
                 </div>
-                <button type="button" class="btn-wishlist ${isLiked ? "liked" : ""}" id="wishlist-btn-${item.id}" onclick="toggleWishlist(${item.id})">
-                    ${isLiked ? "Đã yêu thích ♥" : "Yêu thích ♡"}
-                </button>
+
+                <div class="gt-tb-stage-tabs">
+                    <a href="#gt-tb-section-notice" class="gt-tb-stage-tab active"><i class="fa-regular fa-images"></i> Bộ ảnh (${allImages.length})</a>
+                    <a href="#gt-tb-section-notice" class="gt-tb-stage-tab"><i class="fa-solid fa-ruler-horizontal"></i> Lưu ý &amp; Size</a>
+                    <a href="#gt-tb-section-photos" class="gt-tb-stage-tab"><i class="fa-solid fa-align-left"></i> Chi tiết sản phẩm</a>
+                    <button type="button" class="btn-wishlist ${isLiked ? "liked" : ""}" id="wishlist-btn-${item.id}" onclick="toggleWishlist(${item.id})" style="margin-left:auto;padding:5px 12px;font-size:12px;">
+                        ${isLiked ? "Đã yêu thích ♥" : "Yêu thích ♡"}
+                    </button>
+                </div>
             </div>
 
-            <div class="pdetail-right">
-                <div class="pdetail-title-box">${item.name}</div>
+            <div class="gt-tb-info-col">
+                <h1 class="gt-tb-title">${item.name}</h1>
 
-                <div class="pdetail-row">
-                    <span class="pdetail-label">Mã sản phẩm :</span>
-                    <span>${item.sku}</span>
+                <div class="gt-tb-meta-line">
+                    <span>Mã SP: <strong>${item.sku}</strong></span>
+                    ${readyStockMetaHTML}
                 </div>
 
-                ${item.oldPrice ? `
-                <div class="pdetail-row">
-                    <span class="pdetail-label">Giá gốc :</span>
-                    <span class="pdetail-old-price">${formatVND(item.oldPrice)}</span>
-                </div>
-                ` : ""}
-
-                <div class="pdetail-row">
-                    <span class="pdetail-label pdetail-sale-label">Giá ưu đãi :</span>
-                    <span class="pdetail-sale-price">${formatVND(item.price)}</span>
-                </div>
-
-                <div class="pdetail-row">
-                    <span class="pdetail-label">Size :</span>
-                    <select class="pdetail-select" id="detail-variant">
-                        <option value="">Vui lòng chọn size sản phẩm</option>
-                        ${(item.variants || []).map(v => `<option value="${v}">${v}</option>`).join("")}
-                    </select>
+                <div class="gt-tb-price-box">
+                    <div class="gt-tb-price-main-row">
+                        <span class="gt-tb-currency">₫</span>
+                        <span class="gt-tb-price-value" id="gt-tb-dynamic-price">${initialPriceDisplay}</span>
+                        <span id="gt-tb-old-price-wrap" style="display:${initialPriceInfo.oldPrice ? "inline-flex" : "none"};align-items:center;gap:6px;margin-left:8px;">
+                            <span class="gt-tb-old-price" id="gt-tb-dynamic-old-price">${initialPriceInfo.oldPrice ? formatVND(initialPriceInfo.oldPrice) : ""}</span>
+                        </span>
+                    </div>
+                    <div class="gt-tb-promo-pills">
+                        <span class="gt-tb-pill-red">Đơn từ 1.800k giảm 100k</span>
+                        <span class="gt-tb-pill-teal">Freeship đơn từ 900k</span>
+                        <span class="gt-tb-pill-link" onclick="openInfoModal('Chi tiết ưu đãi', '• Giảm ngay <strong>100.000đ</strong> cho đơn hàng từ 1.800.000đ.<br>• Miễn phí giao hàng toàn quốc cho đơn từ 900.000đ.')">Chi tiết &gt;</span>
+                    </div>
                 </div>
 
-                <div class="pdetail-promos">
-                    <span class="promo-tag-gray">Đơn toàn shop từ 1.800k giảm 100k</span>
-                    <span class="promo-tag-gray">Miễn phí vận chuyển từ 900k</span>
-                    <span class="promo-detail-link" onclick="openInfoModal('Chi tiết ưu đãi', '• Giảm ngay <strong>100.000đ</strong> cho đơn hàng từ 1.800.000đ.<br>• Miễn phí giao hàng toàn quốc cho đơn từ 900.000đ.')">... Chi tiết</span>
+                <div class="gt-tb-ship-box">
+                    <div class="gt-tb-ship-row">
+                        <span class="gt-tb-label">Vận chuyển :</span>
+                        <span>Giao toàn quốc • Đồng kiểm khi nhận hàng</span>
+                    </div>
+                    <div class="gt-tb-ship-row">
+                        <span class="gt-tb-label">Thanh toán :</span>
+                        <span>Chuyển khoản cọc 50% (VietQR tự động) • Nhận hàng thanh toán nốt</span>
+                    </div>
                 </div>
 
-                <div class="pdetail-row">
-                    <span class="pdetail-label">Số lượng :</span>
-                    <input type="number" class="pdetail-qty-input" id="detail-qty" value="1" min="1">
+                ${colorsHTML}
+                ${sizesHTML}
+
+                <div class="gt-tb-qty-row">
+                    <span class="gt-tb-label">Số lượng :</span>
+                    <div class="gt-tb-qty-stepper">
+                        <button type="button" onclick="changeDetailQty(-1)">−</button>
+                        <input type="number" id="detail-qty" value="1" min="1">
+                        <button type="button" onclick="changeDetailQty(1)">+</button>
+                    </div>
+                    <span class="gt-tb-qty-hint">${readyStock ? `Có sẵn ${readyQty} cái & nhận Order` : "Còn hàng"}</span>
                 </div>
 
-                <button type="button" class="btn-pdetail-cart" onclick="submitDetailCart(${item.id})">Thêm vào giỏ hàng</button>
+                <div class="gt-tb-action-bar">
+                    <button type="button" class="gt-tb-btn-add" onclick="submitDetailCart(${item.id}, false)">
+                        <i class="fa-solid fa-cart-plus"></i> Thêm vào giỏ hàng
+                    </button>
+                    <button type="button" class="gt-tb-btn-buy" onclick="submitDetailCart(${item.id}, true)">
+                        Đặt hàng ngay
+                    </button>
+                </div>
 
-                <div class="pdetail-share">
+                <div class="pdetail-share" style="margin-top:12px;">
                     <span class="share-btn share-line" title="Chia sẻ LINE">LINE</span>
                     <span class="share-btn share-fb" title="Chia sẻ Facebook"><i class="fa-brands fa-facebook-f"></i></span>
                     <span class="share-btn share-link" title="Sao chép liên kết" onclick="openInfoModal('Chia sẻ sản phẩm', 'Đã sao chép đường dẫn sản phẩm <strong>${item.name}</strong>!')"><i class="fa-solid fa-share-nodes"></i></span>
@@ -1122,67 +1423,132 @@ function openProductDetail(productId) {
 
         ${detailAddonHTML}
 
-  <div class="gt-notice-card">
-    <!-- Sao nhỏ góc trái trên -->
-    <svg class="gt-decor-star-tl" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
-        <polygon points="12,2 14.8,8.5 22,9.2 16.5,13.9 18.2,21 12,17.2 5.8,21 7.5,13.9 2,9.2 9.2,8.5" fill="#fbbf24" />
-    </svg>
+        <div class="gt-notice-card" id="gt-tb-section-notice">
+            <svg class="gt-decor-star-tl" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+                <polygon points="12,2 14.8,8.5 22,9.2 16.5,13.9 18.2,21 12,17.2 5.8,21 7.5,13.9 2,9.2 9.2,8.5" fill="#fbbf24" />
+            </svg>
 
-    <!-- Trăng cười ngủ & sao lấp lánh góc phải trên -->
-    <div class="gt-decor-moon-wrap" aria-hidden="true">
-        <svg viewBox="0 0 110 86" width="96" height="75">
-            <polygon points="18,12 20,17 25,17 21,20 22.5,25 18,22 13.5,25 15,20 11,17 16,17" fill="#fbbf24" />
-            <polygon points="95,48 96.8,52 101,52 97.6,54.5 99,58.5 95,56 91,58.5 92.4,54.5 89,52 93.2,52" fill="#f59e0b" />
-            <polygon points="97,18 98.2,21 101.5,21 98.8,23 99.8,26 97,24.2 94.2,26 95.2,23 92.5,21 95.8,21" fill="#fde047" />
-            <path d="M67 14 A26 26 0 1 0 90 48 A20.5 20.5 0 1 1 67 14 Z" fill="#fef08a" stroke="#eab308" stroke-width="1.6" stroke-linejoin="round" />
-            <path d="M62 32 Q64 34.5 66 32" fill="none" stroke="#7c5a3c" stroke-width="1.7" stroke-linecap="round" />
-            <path d="M72 34 Q74 36.5 76 34" fill="none" stroke="#7c5a3c" stroke-width="1.7" stroke-linecap="round" />
-            <path d="M66.5 39 Q68.5 41.5 70.5 39" fill="none" stroke="#7c5a3c" stroke-width="1.7" stroke-linecap="round" />
-            <circle cx="60.5" cy="36.5" r="2.2" fill="#fb7185" opacity="0.65" />
-            <circle cx="77.5" cy="38.5" r="2.2" fill="#fb7185" opacity="0.65" />
-        </svg>
-    </div>
+            <div class="gt-decor-moon-wrap" aria-hidden="true">
+                <svg viewBox="0 0 110 86" width="96" height="75">
+                    <polygon points="18,12 20,17 25,17 21,20 22.5,25 18,22 13.5,25 15,20 11,17 16,17" fill="#fbbf24" />
+                    <polygon points="95,48 96.8,52 101,52 97.6,54.5 99,58.5 95,56 91,58.5 92.4,54.5 89,52 93.2,52" fill="#f59e0b" />
+                    <polygon points="97,18 98.2,21 101.5,21 98.8,23 99.8,26 97,24.2 94.2,26 95.2,23 92.5,21 95.8,21" fill="#fde047" />
+                    <path d="M67 14 A26 26 0 1 0 90 48 A20.5 20.5 0 1 1 67 14 Z" fill="#fef08a" stroke="#eab308" stroke-width="1.6" stroke-linejoin="round" />
+                    <path d="M62 32 Q64 34.5 66 32" fill="none" stroke="#7c5a3c" stroke-width="1.7" stroke-linecap="round" />
+                    <path d="M72 34 Q74 36.5 76 34" fill="none" stroke="#7c5a3c" stroke-width="1.7" stroke-linecap="round" />
+                    <path d="M66.5 39 Q68.5 41.5 70.5 39" fill="none" stroke="#7c5a3c" stroke-width="1.7" stroke-linecap="round" />
+                    <circle cx="60.5" cy="36.5" r="2.2" fill="#fb7185" opacity="0.65" />
+                    <circle cx="77.5" cy="38.5" r="2.2" fill="#fb7185" opacity="0.65" />
+                </svg>
+            </div>
 
-    <div class="gt-notice-title">LƯU Ý MUA HÀNG, VUI LÒNG ĐỌC KỸ</div>
+            <div class="gt-notice-title">LƯU Ý MUA HÀNG, VUI LÒNG ĐỌC KỸ</div>
 
-    <ul class="gt-notice-list">
-        <li><span class="gt-star-solid">★</span> Toàn bộ cửa hàng bán theo hình thức <strong>Hàng có sẵn + Hàng Order (Đặt trước)</strong>:</li>
-        <li class="gt-sub-item"><span class="gt-star-outline">☆</span> Hàng Order dự kiến về sau <strong>7 – 14 ngày làm việc</strong> kể từ ngày chốt đơn.</li>
-        <li class="gt-sub-item"><span class="gt-star-outline">☆</span> Do số lượng hàng có sẵn giới hạn, nếu mẫu có sẵn hết hàng hệ thống sẽ tự động chuyển sang diện đặt Order.</li>
-        <li class="gt-sub-item"><span class="gt-star-outline">☆</span> Nếu cần gấp, vui lòng nhắn tin trực tiếp cho Fanpage hoặc Zalo/LINE của shop để kiểm tra tồn kho sẵn trước khi đặt.</li>
-        <li><span class="gt-star-solid">★</span> Hình ảnh có thể chênh lệch nhẹ về màu sắc do ánh sáng chụp và màn hình hiển thị, màu chuẩn theo sản phẩm thực tế.</li>
-        <li><span class="gt-star-solid">★</span> Do vóc dáng và thói quen mặc của mỗi bé khác nhau, bảng thông số size có sai số <strong>±3cm</strong> chỉ mang tính chất tham khảo.</li>
-        <li><span class="gt-star-solid">★</span> Để xem chi tiết cách đặt hàng, thanh toán và vận chuyển, vui lòng xem mục <strong>"Hướng dẫn mua sắm &amp; thanh toán"</strong> ở cuối trang.</li>
-        <li><span class="gt-star-solid">★</span> Mọi thắc mắc về sản phẩm vui lòng nhắn tin trực tiếp cho Fanpage Shop GT Kid.</li>
-    </ul>
+            <ul class="gt-notice-list">
+                <li><span class="gt-star-solid">★</span> Toàn bộ cửa hàng bán theo hình thức <strong>Hàng có sẵn + Hàng Order (Đặt trước)</strong>:</li>
+                <li class="gt-sub-item"><span class="gt-star-outline">☆</span> Hàng Order dự kiến về sau <strong>7 – 14 ngày làm việc</strong> kể từ ngày chốt đơn.</li>
+                <li class="gt-sub-item"><span class="gt-star-outline">☆</span> Do số lượng hàng có sẵn giới hạn, nếu mẫu có sẵn hết hàng hệ thống sẽ tự động chuyển sang diện đặt Order.</li>
+                <li class="gt-sub-item"><span class="gt-star-outline">☆</span> Nếu cần gấp, vui lòng nhắn tin trực tiếp cho Fanpage hoặc Zalo/LINE của shop để kiểm tra tồn kho sẵn trước khi đặt.</li>
+                <li><span class="gt-star-solid">★</span> Hình ảnh có thể chênh lệch nhẹ về màu sắc do ánh sáng chụp và màn hình hiển thị, màu chuẩn theo sản phẩm thực tế.</li>
+                <li><span class="gt-star-solid">★</span> Do vóc dáng và thói quen mặc của mỗi bé khác nhau, bảng thông số size có sai số <strong>±3cm</strong> chỉ mang tính chất tham khảo.</li>
+                <li><span class="gt-star-solid">★</span> Để xem chi tiết cách đặt hàng, thanh toán và vận chuyển, vui lòng xem mục <strong>"Hướng dẫn mua sắm &amp; thanh toán"</strong> ở cuối trang.</li>
+                <li><span class="gt-star-solid">★</span> Mọi thắc mắc về sản phẩm vui lòng nhắn tin trực tiếp cho Fanpage Shop GT Kid.</li>
+            </ul>
 
-    <!-- Dòng xác nhận nằm gọn bên trong khung như mẫu -->
-    <div class="gt-notice-agree-row">
-        <span class="gt-mini-star">✦</span>
-        <label for="agree-notice-checkbox">Đặt hàng thành công đồng nghĩa với việc bạn đã đọc và đồng ý với các lưu ý trên</label>
-        <input type="checkbox" id="agree-notice-checkbox" checked>
-        <span class="gt-mini-star">✦</span>
-    </div>
+            <div class="gt-notice-agree-row">
+                <span class="gt-mini-star">✦</span>
+                <label for="agree-notice-checkbox">Đặt hàng thành công đồng nghĩa với việc bạn đã đọc và đồng ý với các lưu ý trên</label>
+                <input type="checkbox" id="agree-notice-checkbox" checked>
+                <span class="gt-mini-star">✦</span>
+            </div>
 
-    <!-- Cầu vồng + mây nhỏ góc phải dưới -->
-    <div class="gt-decor-rainbow-wrap" aria-hidden="true">
-        <svg viewBox="0 0 112 64" width="98" height="56">
-            <path d="M18 54 A38 38 0 0 1 94 54" fill="none" stroke="#f87171" stroke-width="5.5" stroke-linecap="round" />
-            <path d="M23.5 54 A32.5 32.5 0 0 1 88.5 54" fill="none" stroke="#fbbf24" stroke-width="5.5" stroke-linecap="round" />
-            <path d="M29 54 A27 27 0 0 1 83 54" fill="none" stroke="#4ade80" stroke-width="5.5" stroke-linecap="round" />
-            <path d="M34.5 54 A21.5 21.5 0 0 1 77.5 54" fill="none" stroke="#60a5fa" stroke-width="5.5" stroke-linecap="round" />
-            <path d="M10 56 H32 A7 7 0 0 0 25 49 A9.5 9.5 0 0 0 10 52.5 Z" fill="#ffffff" stroke="#cbd5e1" stroke-width="1" />
-            <path d="M80 56 H102 A7 7 0 0 0 95 52.5 A9.5 9.5 0 0 0 80 49 Z" fill="#ffffff" stroke="#cbd5e1" stroke-width="1" />
-        </svg>
-    </div>
-</div>
+            <div class="gt-decor-rainbow-wrap" aria-hidden="true">
+                <svg viewBox="0 0 112 64" width="98" height="56">
+                    <path d="M18 54 A38 38 0 0 1 94 54" fill="none" stroke="#f87171" stroke-width="5.5" stroke-linecap="round" />
+                    <path d="M23.5 54 A32.5 32.5 0 0 1 88.5 54" fill="none" stroke="#fbbf24" stroke-width="5.5" stroke-linecap="round" />
+                    <path d="M29 54 A27 27 0 0 1 83 54" fill="none" stroke="#4ade80" stroke-width="5.5" stroke-linecap="round" />
+                    <path d="M34.5 54 A21.5 21.5 0 0 1 77.5 54" fill="none" stroke="#60a5fa" stroke-width="5.5" stroke-linecap="round" />
+                    <path d="M10 56 H32 A7 7 0 0 0 25 49 A9.5 9.5 0 0 0 10 52.5 Z" fill="#ffffff" stroke="#cbd5e1" stroke-width="1" />
+                    <path d="M80 56 H102 A7 7 0 0 0 95 52.5 A9.5 9.5 0 0 0 80 49 Z" fill="#ffffff" stroke="#cbd5e1" stroke-width="1" />
+                </svg>
+            </div>
+        </div>
 
-        <div class="pdetail-gallery">
-            ${(item.gallery || [item.img]).map(src => `<img src="${src}" alt="${item.name}">`).join("")}
+        <div class="pdetail-gallery" id="gt-tb-section-photos">
+            ${allImages.map(src => `<img src="${src}" alt="${item.name}">`).join("")}
         </div>
     `;
 
     window.scrollTo({ top: 180, behavior: "smooth" });
+}
+
+function toggleWishlist(productId) {
+    const btn = document.getElementById(`wishlist-btn-${productId}`);
+    if (!btn) return;
+    if (likedIds.has(productId)) {
+        likedIds.delete(productId);
+        btn.classList.remove("liked");
+        btn.innerText = "Yêu thích ♡";
+    } else {
+        likedIds.add(productId);
+        btn.classList.add("liked");
+        btn.innerText = "Đã yêu thích ♥";
+    }
+}
+
+function submitDetailCart(productId, goCheckout = true) {
+    const item = products.find(p => p.id === productId);
+    if (!item) return;
+
+    const { colors, sizes } = parseProductColorsAndSizes(item);
+    const activeSizeEl = document.querySelector(".gt-tb-size-btn.active");
+    const activeColorEl = document.querySelector(".gt-tb-color-btn.active");
+
+    const chosenSize = (
+        activeSizeEl?.getAttribute("data-size") ||
+        activeSizeEl?.textContent ||
+        detailSelectionState.selectedSize ||
+        document.getElementById("detail-variant")?.value ||
+        ""
+    ).replace(/cm$/i, "").replace(/^size\s*/i, "").trim();
+
+    const chosenColor = (
+        activeColorEl?.querySelector("span")?.textContent ||
+        activeColorEl?.textContent ||
+        detailSelectionState.selectedColor ||
+        ""
+    ).trim();
+
+    if (colors.length > 0 && !chosenColor) {
+        openInfoModal("Chưa chọn màu sắc", "Vui lòng bấm chọn <strong>Màu sắc / Mẫu</strong> trước khi thêm vào giỏ hàng!");
+        return;
+    }
+    if (sizes.length > 0 && !chosenSize) {
+        openInfoModal("Chưa chọn size", "Vui lòng bấm chọn <strong>Kích cỡ (Size)</strong> trước khi thêm vào giỏ hàng!");
+        return;
+    }
+
+    const sizeLabel = chosenSize ? (/^\d+$/.test(chosenSize) ? `Size ${chosenSize}` : chosenSize) : "";
+    const variantLabel = [chosenColor, sizeLabel].filter(Boolean).join(" - ") || (item.variants?.[0] || "Mặc định");
+    const priceInfo = getDetailDynamicPriceInfo(item, chosenSize);
+    const qty = parseInt(document.getElementById("detail-qty")?.value, 10) || 1;
+
+    cartItems.push({
+        uid: "p-" + item.id + "-" + Date.now(),
+        productId: item.id,
+        sku: item.sku || "",
+        taobaoUrl: item.taobaoUrl || "",
+        name: item.name,
+        variant: variantLabel,
+        price: priceInfo.finalPrice,
+        qty,
+        img: detailSelectionState.activeImage || item.img
+    });
+
+    saveCartToStorage();
+    updateCartBadge();
+    if (goCheckout) openCartPage();
+    else openInfoModal("Đã thêm vào giỏ hàng", `Đã thêm <strong>${item.name}</strong> (${variantLabel}) vào giỏ hàng!`);
 }
 
 function toggleWishlist(productId) {
@@ -2197,7 +2563,55 @@ function renderOrderLookupResults(rawKeyword) {
         `;
     }).join("");
 }
+// === GHI ĐÈ DỨT ĐIỂM NÚT THÊM GIỎ HÀNG / ĐẶT HÀNG Ở TRANG CHI TIẾT ===
+window.submitDetailCart = function(productId, goCheckout = true) {
+    const item = products.find(p => String(p.id) === String(productId));
+    if (!item) return;
 
+    const activeColor = document.querySelector(".gt-tb-color-btn.active span")?.textContent.trim()
+        || document.querySelector(".gt-tb-color-btn.active")?.textContent.trim()
+        || detailSelectionState?.selectedColor || "";
+
+    const activeSize = (
+        document.querySelector(".gt-tb-size-btn.active")?.getAttribute("data-size")
+        || document.querySelector(".gt-tb-size-btn.active")?.textContent
+        || detailSelectionState?.selectedSize
+        || ""
+    ).replace(/cm$/i, "").replace(/^size\s*/i, "").trim();
+
+    if (document.querySelectorAll(".gt-tb-color-btn").length > 0 && !activeColor) {
+        openInfoModal("Chưa chọn màu sắc", "Vui lòng bấm chọn <strong>Màu sắc / Mẫu</strong>!");
+        return;
+    }
+    if (document.querySelectorAll(".gt-tb-size-btn").length > 0 && !activeSize) {
+        openInfoModal("Chưa chọn size", "Vui lòng bấm chọn <strong>Kích cỡ (Size)</strong>!");
+        return;
+    }
+
+    const sizeLabel = activeSize ? (/^\d+$/.test(activeSize) ? `Size ${activeSize}` : activeSize) : "";
+    const variantLabel = [activeColor, sizeLabel].filter(Boolean).join(" - ") || "Mặc định";
+    const priceInfo = typeof getDetailDynamicPriceInfo === "function"
+        ? getDetailDynamicPriceInfo(item, activeSize)
+        : { finalPrice: item.price };
+    const qty = parseInt(document.getElementById("detail-qty")?.value, 10) || 1;
+
+    cartItems.push({
+        uid: "p-" + item.id + "-" + Date.now(),
+        productId: item.id,
+        sku: item.sku || "",
+        taobaoUrl: item.taobaoUrl || "",
+        name: item.name,
+        variant: variantLabel,
+        price: priceInfo.finalPrice,
+        qty,
+        img: document.getElementById("gt-tb-main-img")?.src || item.img
+    });
+
+    saveCartToStorage();
+    updateCartBadge();
+    if (goCheckout) openCartPage();
+    else openInfoModal("Đã thêm vào giỏ hàng", `Đã thêm <strong>${item.name}</strong> (${variantLabel}) vào giỏ!`);
+};
 
 /* ============================================================================
    KHỞI CHẠY TRANG SHOP

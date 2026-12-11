@@ -1,5 +1,8 @@
 import { state, formatVND, cnyToVnd, persistProducts, parseThousandVND } from "./store.js";
 
+// ============================================================================
+// 1. CẤU HÌNH CHUNG & BIẾN TRẠNG THÁI KHO MẪU
+// ============================================================================
 const SALE_STORAGE_KEY = "gt_kid_sale_campaign";
 const ITEMS_PER_PAGE = 10;
 
@@ -8,6 +11,7 @@ let activeStockTab = "products"; // "products" | "sale"
 let currentStockPage = 1;
 let stockSearchQuery = "";
 let stockFilterCat = "all";
+let editableGallery = []; // Danh sách ảnh đang chỉnh sửa (thêm / xóa / lấy từ Taobao)
 
 const CATEGORY_OPTIONS = [
     { key: "all", label: "Tất cả sản phẩm", subs: [] },
@@ -105,6 +109,166 @@ const TAG_PRESETS = [
     { value: "Sale|tag-sale", label: "Sale" }
 ];
 
+// ============================================================================
+// 2. BỘ TỪ ĐIỂN & DỊCH TỰ ĐỘNG TAOBAO -> TIẾNG VIỆT
+// ============================================================================
+const COLOR_DICT = {
+    "黑色": "Đen",
+    "白色": "Trắng",
+    "米白色": "Trắng kem",
+    "奶白色": "Trắng sữa",
+    "米色": "Kem",
+    "卡其色": "Kaki",
+    "浅卡其": "Kaki nhạt",
+    "深卡其": "Kaki đậm",
+    "红色": "Đỏ",
+    "酒红色": "Đỏ rượu",
+    "大红色": "Đỏ tươi",
+    "粉色": "Hồng",
+    "浅粉色": "Hồng nhạt",
+    "皮粉色": "Hồng đất",
+    "豆沙粉": "Hồng đậu",
+    "蓝色": "Xanh dương",
+    "浅蓝色": "Xanh nhạt",
+    "深蓝色": "Xanh đậm",
+    "藏青色": "Xanh than",
+    "天蓝色": "Xanh da trời",
+    "牛仔蓝": "Xanh jean",
+    "绿色": "Xanh lá",
+    "军绿色": "Xanh rêu",
+    "牛油果绿": "Xanh bơ",
+    "薄荷绿": "Xanh bạc hà",
+    "黄色": "Vàng",
+    "姜黄色": "Vàng nghệ",
+    "奶黄色": "Vàng kem",
+    "灰色": "Xám",
+    "浅灰色": "Xám nhạt",
+    "深灰色": "Xám đậm",
+    "花灰色": "Xám tiêu",
+    "棕色": "Nâu",
+    "咖啡色": "Nâu cà phê",
+    "焦糖色": "Nâu caramel",
+    "驼色": "Nâu lạc đà",
+    "杏色": "Màu mơ nhạt",
+    "紫色": "Tím",
+    "香芋紫": "Tím khoai môn",
+    "橙色": "Cam",
+    "橘色": "Cam tươi",
+    "均码": "Freesize"
+};
+const JUNK_COLOR_RE = /[¥￥]|元|月|日|点|分|秒|结束|开始|活动|加购|购买|折|券|满|减|包邮|收藏|旺旺|客服|购物车|立即|下单|退货|物流|海运|海運|直邮|直郵|合单|合單|工作天|隔日|优惠|可再享|有货|无货|缺货|已收|收到|已 nhận|đã nhận/i;
+
+function applyKidsFashionGlossary(text) {
+    if (!text) return "";
+    let out = String(text);
+    const replacements = [
+        [/加绒加厚/g, " lót lông dày dặn "],
+        [/加绒/g, " lót lông "],
+        [/夹棉/g, " chần bông "],
+        [/纯棉/g, " cotton 100% "],
+        [/连体衣|哈衣|爬服/g, " bodysuit "],
+        [/两件套/g, " set 2 món "],
+        [/三件套/g, " set 3 món "],
+        [/套装/g, " set bộ "],
+        [/卫衣/g, " áo nỉ sweater "],
+        [/外套/g, " áo khoác "],
+        [/马甲/g, " áo gile "],
+        [/毛衣|针织衫/g, " áo len "],
+        [/连衣裙/g, " váy liền "],
+        [/半身裙/g, " chân váy "],
+        [/打底裤/g, " quần legging "],
+        [/牛仔裤/g, " quần bò "],
+        [/女童|女宝宝/g, " bé gái "],
+        [/男童|男宝宝/g, " bé trai "],
+        [/婴儿|新生儿/g, " sơ sinh "],
+        [/韩版/g, " phong cách Hàn Quốc "],
+        [/拜年服|新年装/g, " đồ Tết "],
+        [/圣诞/g, " Giáng Sinh "]
+    ];
+    for (const [regex, vi] of replacements) {
+        out = out.replace(regex, vi);
+    }
+    return out.replace(/\s+/g, " ").trim();
+}
+
+async function translateZhToVi(rawText) {
+    const clean = String(rawText || "").trim();
+    if (!clean) return "";
+    if (COLOR_DICT[clean]) return COLOR_DICT[clean];
+
+    const preProcessed = applyKidsFashionGlossary(clean);
+    if (!/[\u4e00-\u9fa5]/.test(preProcessed)) {
+        return preProcessed.charAt(0).toUpperCase() + preProcessed.slice(1);
+    }
+
+    try {
+        const gUrl = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=zh-CN&tl=vi&dt=t&q=${encodeURIComponent(preProcessed)}`;
+        const gRes = await fetch(gUrl);
+        if (gRes.ok) {
+            const gData = await gRes.json();
+            const vi = Array.isArray(gData?.[0]) ? gData[0].map(p => p?.[0] || "").join("").trim() : "";
+            if (vi && /[^\u4e00-\u9fa5]/.test(vi)) return vi.charAt(0).toUpperCase() + vi.slice(1);
+        }
+    } catch {}
+
+    try {
+        const mUrl = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(preProcessed)}&langpair=zh-CN|vi`;
+        const mRes = await fetch(mUrl);
+        if (mRes.ok) {
+            const mData = await mRes.json();
+            const vi = String(mData?.responseData?.translatedText || "").trim();
+            if (vi) return vi.charAt(0).toUpperCase() + vi.slice(1);
+        }
+    } catch {}
+
+    return preProcessed;
+}
+
+// ============================================================================
+// 3. HÀM XỬ LÝ SỐ LẺ, SIZE, GIÁ THEO SIZE & THỜI GIAN SALE
+// ============================================================================
+function parseDecimalNumber(raw) {
+    if (raw === null || raw === undefined) return 0;
+    const normalized = String(raw).trim().replace(/,/g, ".");
+    const num = parseFloat(normalized);
+    return Number.isFinite(num) ? num : 0;
+}
+
+function normalizeTaobaoSize(rawSize) {
+    const s = String(rawSize || "").trim();
+    const numMatch = s.match(/(\d{2,3})\s*(cm|码)?/i);
+    if (numMatch) return numMatch[1];
+    if (/均码/i.test(s)) return "Freesize";
+    return s.replace(/\s+/g, "");
+}
+
+function parseSizePriceMap(rawText) {
+    const map = {};
+    if (!rawText || !String(rawText).trim()) return map;
+    const chunks = String(rawText).split(/[\n,;]+/);
+    for (const chunk of chunks) {
+        const part = chunk.trim();
+        if (!part) continue;
+        const m = part.match(/^(.+?)\s*[:=]\s*(\d+(?:\.\d+)?)$/);
+        if (m) {
+            const key = m[1].replace(/^size\s+/i, "").trim();
+            const vnd = parseThousandVND(m[2]);
+            if (key && vnd > 0) {
+                map[key] = vnd;
+            }
+        }
+    }
+    return map;
+}
+
+function formatSizePriceMapForInput(sizePrices = {}) {
+    const entries = Object.entries(sizePrices || {});
+    if (entries.length === 0) return "";
+    return entries
+        .map(([sizeKey, vnd]) => `${sizeKey}:${Math.round(Number(vnd || 0) / 1000)}`)
+        .join(", ");
+}
+
 function pad2(n) {
     return String(n).padStart(2, "0");
 }
@@ -170,8 +334,13 @@ export function saveSaleCampaign(campaign) {
     localStorage.setItem(SALE_STORAGE_KEY, JSON.stringify(campaign));
 }
 
-export function computeEffectiveProductPrice(product, campaign = loadSaleCampaign()) {
-    const basePrice = Number(product.basePrice || product.price || 0);
+export function computeEffectiveProductPrice(product, campaign = loadSaleCampaign(), sizeKey = "") {
+    let basePrice = Number(product.basePrice || product.price || 0);
+    const cleanSize = String(sizeKey || "").replace(/^size\s+/i, "").trim();
+    if (cleanSize && product.sizePrices && Number(product.sizePrices[cleanSize]) > 0) {
+        basePrice = Number(product.sizePrices[cleanSize]);
+    }
+
     if (!campaign || !campaign.active || campaign.percent <= 0 || campaign.percent >= 100) {
         return { finalPrice: basePrice, originalPrice: null, isOnSale: false, discountPercent: 0 };
     }
@@ -202,6 +371,9 @@ export function computeEffectiveProductPrice(product, campaign = loadSaleCampaig
     };
 }
 
+// ============================================================================
+// 4. HÀM PHÂN LOẠI, MÃ SKU & DANH MỤC
+// ============================================================================
 function buildSubtagOptionsHTML(catKey, selectedSub = "") {
     const cat = CATEGORY_MAP[catKey] || CATEGORY_MAP.all;
     const subs = cat?.subs || [];
@@ -315,21 +487,41 @@ function getFilteredStockItems() {
     });
 }
 
-function renderStockImagePreviewList(images = []) {
+// ============================================================================
+// 5. QUẢN LÝ, NÉN & XÓA TỪNG ẢNH TRONG KHO MẪU
+// ============================================================================
+function syncGalleryState(nextImages = []) {
+    editableGallery = Array.from(new Set((nextImages || []).filter(Boolean)));
+    state.uploadedStockImgList = [...editableGallery];
+    state.uploadedStockImgData = editableGallery[0] || "";
+}
+
+function renderStockImagePreviewList(images = editableGallery) {
     const previewEl = document.getElementById("st-img-preview");
     if (!previewEl) return;
     if (!Array.isArray(images) || images.length === 0) {
-        previewEl.innerHTML = "";
+        previewEl.innerHTML = `<span style="font-size:11px;color:#64748b;">Chưa có ảnh nào</span>`;
         return;
     }
     previewEl.innerHTML = images
         .map((src, idx) => `
-            <div style="position:relative;display:inline-flex;align-items:center;">
-                <img src="${src}" title="${idx === 0 ? "Ảnh đại diện (Shop)" : `Ảnh chi tiết ${idx + 1}`}" style="width:32px;height:36px;object-fit:cover;border-radius:4px;border:1px solid ${idx === 0 ? "#4ade80" : "#334155"};">
+            <div style="position:relative;display:inline-flex;align-items:center;margin-top:4px;margin-right:4px;">
+                <img src="${src}" title="${idx === 0 ? "Ảnh đại diện (Shop)" : `Ảnh chi tiết ${idx + 1}`}" style="width:38px;height:44px;object-fit:cover;border-radius:4px;border:1px solid ${idx === 0 ? "#4ade80" : "#334155"};">
+                <button type="button" class="btn-remove-stock-img" data-img-idx="${idx}" title="Xóa ảnh này" style="position:absolute;top:-6px;right:-6px;width:16px;height:16px;border-radius:50%;border:1px solid #fca5a5;background:#991b1b;color:#fff;font-size:11px;line-height:14px;text-align:center;padding:0;cursor:pointer;">×</button>
                 ${idx === 0 ? `<span style="position:absolute;bottom:-5px;left:50%;transform:translateX(-50%);font-size:8px;background:#16a34a;color:#fff;padding:0 3px;border-radius:3px;line-height:1.2;">1st</span>` : ""}
             </div>
         `)
         .join("");
+
+    previewEl.querySelectorAll(".btn-remove-stock-img").forEach(btn => {
+        btn.addEventListener("click", () => {
+            const removeIdx = Number(btn.getAttribute("data-img-idx"));
+            if (Number.isNaN(removeIdx)) return;
+            const updated = editableGallery.filter((_, i) => i !== removeIdx);
+            syncGalleryState(updated);
+            renderStockImagePreviewList(editableGallery);
+        });
+    });
 }
 
 function compressStockImage(file, maxWidth = 720, quality = 0.72) {
@@ -367,12 +559,15 @@ export function handleStockFileUpload(event) {
 
     Promise.all(files.map(file => compressStockImage(file))).then((results) => {
         const validImages = results.filter(Boolean);
-        state.uploadedStockImgList = validImages;
-        state.uploadedStockImgData = validImages[0] || "";
-        renderStockImagePreviewList(validImages);
+        syncGalleryState([...editableGallery, ...validImages]);
+        renderStockImagePreviewList(editableGallery);
+        event.target.value = "";
     });
 }
 
+// ============================================================================
+// 6. GIAO DIỆN KHO MẪU (FORM THÊM/SỬA + SALE + BẢNG SẢN PHẨM)
+// ============================================================================
 export function renderStockSectionHTML() {
     const campaign = loadSaleCampaign();
     const editingItem = editingProductId
@@ -386,6 +581,8 @@ export function renderStockSectionHTML() {
     const formCostCny = editingItem ? (editingItem.costCNY || "") : "";
     const formColor = editingItem ? (editingItem.colorsRaw ?? extracted.colorsRaw) : "";
     const formSize = editingItem ? (editingItem.sizesRaw ?? extracted.sizesRaw) : "";
+    const formSizePrices = editingItem ? formatSizePriceMapForInput(editingItem.sizePrices) : "";
+    const formTaobaoUrl = editingItem ? (editingItem.taobaoUrl || "") : "";
     const formCat = editingItem?.primaryCategory
         || (editingItem?.categories || []).find(c => c !== "all" && c !== "new")
         || "boys";
@@ -397,6 +594,7 @@ export function renderStockSectionHTML() {
             ? editingItem.gallery
             : (editingItem.img ? [editingItem.img] : []))
         : [];
+    syncGalleryState(editingGallery);
 
     const catOptionsHTML = CATEGORY_OPTIONS.map(
         c => `<option value="${c.key}" ${c.key === formCat ? "selected" : ""}>${c.label}</option>`
@@ -432,6 +630,15 @@ export function renderStockSectionHTML() {
         const isCheckedForSale = (campaign.selectedSkus || []).includes(p.sku);
         const galleryCount = Array.isArray(p.gallery) && p.gallery.length > 0 ? p.gallery.length : 1;
 
+        const sizePriceEntries = Object.entries(p.sizePrices || {});
+        const sizePriceBadge = sizePriceEntries.length > 0
+            ? `<div style="font-size:11px;color:#fbbf24;margin-top:2px;">Giá theo size: ${sizePriceEntries.map(([s, v]) => `${s}=${Math.round(v / 1000)}k`).join(", ")}</div>`
+            : "";
+
+        const taobaoLinkBadge = p.taobaoUrl
+            ? `<a href="${p.taobaoUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block;margin-top:3px;font-size:11px;color:#38bdf8;text-decoration:underline;">🔗 Link Taobao</a>`
+            : "";
+
         const priceCellHTML = priceInfo.isOnSale
             ? `<span class="gt-deposit-amount" style="color:#f87171;">${formatVND(priceInfo.finalPrice)}</span>
                <br><span style="font-size:11px;color:#94a3b8;text-decoration:line-through;">${formatVND(priceInfo.originalPrice)}</span>
@@ -449,11 +656,13 @@ export function renderStockSectionHTML() {
                         <div>
                             <strong>${p.sku || "-"}</strong>
                             <div style="font-size:10px;color:#94a3b8;">${galleryCount} ảnh</div>
+                            ${taobaoLinkBadge}
                         </div>
                     </div>
                 </td>
                 <td>
                     ${p.name}
+                    ${sizePriceBadge}
                     <br><span style="font-size:11px;color:#94a3b8;">Phân loại: ${(p.variants || []).join(", ")}${cnyText}</span>
                     <br><span style="font-size:11px;color:#64748b;">Tag: ${p.tag || "Mới tuần này"} • Danh mục: ${catsText || "all"}${subsText ? ` • Nhóm con: ${subsText}` : ""}</span>
                 </td>
@@ -507,14 +716,40 @@ export function renderStockSectionHTML() {
             </div>
 
             ${activeStockTab === "products" ? `
+                <!-- Khối nhập nhanh từ Taobao + dịch tiếng Việt -->
+                <div style="background:rgba(16,185,129,0.08);border:1px dashed #10b981;border-radius:8px;padding:10px 14px;margin-bottom:14px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+                    <div style="flex:1;min-width:240px;">
+                        <div style="font-size:12.5px;font-weight:600;color:#6ee7b7;margin-bottom:4px;">
+                            ⚡ Nhập nhanh từ Taobao (Tự động dịch tiếng Việt tên, màu, size & lấy dàn ảnh)
+                        </div>
+                        <input type="text" id="st-taobao-paste" placeholder="Bấm vào đây rồi nhấn Ctrl+V (hoặc Cmd+V) mã vừa lấy từ trang Taobao..." style="width:100%;height:34px;background:#0f172a;border:1px solid #059669;border-radius:6px;padding:0 10px;color:#ecfdf5;font-size:12px;box-sizing:border-box;">
+                    </div>
+                    <div id="st-taobao-status" style="font-size:12px;color:#a7f3d0;min-width:180px;">
+                        Sẵn sàng nhận dữ liệu Taobao
+                    </div>
+                </div>
+
                 <div style="margin-bottom:10px;font-size:13px;font-weight:600;color:#cbd5e1;">
                     ${editingItem ? `✏️ Đang sửa: ${editingItem.sku} — ${editingItem.name}` : "➕ Thêm sản phẩm mới vào kho & đồng bộ Shop"}
                 </div>
+
+                <!-- Form thêm/sửa sản phẩm -->
                 <form id="stock-add-form" style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px 14px;align-items:start;">
                     <div style="${fieldStyle}">
                         <label style="${labelStyle}">Tên sản phẩm *</label>
                         <input type="text" id="st-name" value="${formName.replace(/"/g, "&quot;")}" required style="${inputStyle}" placeholder="VD: Bodysuit nhung đỏ">
                         <span style="${hintStyle}visibility:hidden;">.</span>
+                    </div>
+                    <div style="${fieldStyle}">
+                        <label style="${labelStyle}">Hàng sẵn kho (khách bom)</label>
+                        <div style="display:flex;align-items:center;gap:8px;height:38px;">
+                            <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;color:#e2e8f0;font-size:12.5px;">
+                                <input type="checkbox" id="st-ready-stock" ${(editingItem?.isReadyStock || Number(editingItem?.readyStockQty || 0) > 0) ? "checked" : ""}>
+                                <span>Sẵn kho</span>
+                            </label>
+                            <input type="number" id="st-ready-qty" min="1" value="${(editingItem?.isReadyStock || Number(editingItem?.readyStockQty || 0) > 0) ? (Number(editingItem?.readyStockQty) || 1) : ""}" placeholder="SL" style="width:74px;height:34px;display:${(editingItem?.isReadyStock || Number(editingItem?.readyStockQty || 0) > 0) ? "inline-block" : "none"};">
+                        </div>
+                        <span style="${hintStyle}color:#5eead4;">Tích mới hiện tag Sẵn kho &amp; SL</span>
                     </div>
 
                     <div style="${fieldStyle}">
@@ -524,20 +759,20 @@ export function renderStockSectionHTML() {
                     </div>
 
                     <div style="${fieldStyle}">
-                        <label style="${labelStyle}">Giá bán gốc (nghìn, VD: 450) *</label>
+                        <label style="${labelStyle}">Giá bán mặc định (nghìn) *</label>
                         <input type="number" step="any" id="st-price" value="${formBasePrice}" required style="${inputStyle}" placeholder="VD: 450 (= 450.000đ)">
                         <div id="st-price-vnd-hint" style="${hintStyle}color:#4ade80;">≈ ${formatVND(parseThousandVND(formBasePrice))}</div>
                     </div>
 
                     <div style="${fieldStyle}">
                         <label style="${labelStyle}">Giá vốn (¥ CNY)</label>
-                        <input type="number" step="0.1" id="st-cost-cny" value="${formCostCny}" style="${inputStyle}" placeholder="VD: 55 (1¥ = ${state.settings.jpyRate}đ)">
-                        <div id="st-cost-vnd-hint" style="${hintStyle}color:#38bdf8;">≈ ${formatVND(cnyToVnd(Number(formCostCny || 0)))} (tỷ giá ${formatVND(state.settings.jpyRate)}/¥)</div>
+                        <input type="text" inputmode="decimal" id="st-cost-cny" value="${formCostCny}" style="${inputStyle}" placeholder="VD: 67.98 hoặc 67,98">
+                        <div id="st-cost-vnd-hint" style="${hintStyle}color:#38bdf8;">≈ ${formatVND(cnyToVnd(parseDecimalNumber(formCostCny)))} (tỷ giá ${formatVND(state.settings.jpyRate)}/¥)</div>
                     </div>
 
                     <div style="${fieldStyle}">
                         <label style="${labelStyle}">Size (cách nhau dấu cách / phẩy)</label>
-                        <input type="text" id="st-size" value="${formSize.replace(/"/g, "&quot;")}" style="${inputStyle}" placeholder="VD: 60 70 80 90 100 110">
+                        <input type="text" id="st-size" value="${formSize.replace(/"/g, "&quot;")}" style="${inputStyle}" placeholder="VD: 90 100 110 120 130 140">
                         <span style="${hintStyle}visibility:hidden;">.</span>
                     </div>
 
@@ -545,6 +780,21 @@ export function renderStockSectionHTML() {
                         <label style="${labelStyle}">Màu (cách nhau dấu phẩy)</label>
                         <input type="text" id="st-color" value="${formColor.replace(/"/g, "&quot;")}" style="${inputStyle}" placeholder="VD: Đỏ nhung, Hồng phấn">
                         <span style="${hintStyle}visibility:hidden;">.</span>
+                    </div>
+
+                    <div style="${fieldStyle}">
+                        <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
+                            <label style="${labelStyle}">Giá riêng theo size (nghìn)</label>
+                            <button type="button" id="btn-fill-size-prices" style="background:none;border:none;color:#818cf8;cursor:pointer;font-size:11px;padding:0;white-space:nowrap;">Điền từ Size</button>
+                        </div>
+                        <input type="text" id="st-size-prices" value="${formSizePrices.replace(/"/g, "&quot;")}" style="${inputStyle}" placeholder="VD: 130:480, 140:500">
+                        <span style="${hintStyle}color:#fbbf24;">Size nào không ghi sẽ lấy giá mặc định</span>
+                    </div>
+
+                    <div style="${fieldStyle}">
+                        <label style="${labelStyle}">Link sản phẩm Taobao</label>
+                        <input type="url" id="st-taobao-url" value="${formTaobaoUrl.replace(/"/g, "&quot;")}" style="${inputStyle}" placeholder="https://item.taobao.com/...">
+                        <span style="${hintStyle}color:#38bdf8;">Lưu để mở nhanh khi có đơn</span>
                     </div>
 
                     <div style="${fieldStyle}">
@@ -571,19 +821,13 @@ export function renderStockSectionHTML() {
                         <span style="${hintStyle}visibility:hidden;">.</span>
                     </div>
 
-                    <div style="${fieldStyle}">
-                        <label style="${labelStyle}">${editingItem ? "Chọn thêm/đổi nhiều ảnh" : "Ảnh sản phẩm (chọn nhiều ảnh)"}</label>
+                    <!-- Khối thêm & xóa từng ảnh sản phẩm -->
+                    <div style="${fieldStyle};grid-column:span 2;">
+                        <label style="${labelStyle}">${editingItem ? "Thêm ảnh mới hoặc bấm × để xóa ảnh cũ" : "Ảnh sản phẩm (chọn nhiều ảnh, bấm × để xóa)"}</label>
                         <div style="display:flex;align-items:center;gap:6px;height:38px;min-width:0;">
                             <input type="file" id="st-img-file" accept="image/*" multiple style="font-size:11px;width:100%;min-width:0;">
                         </div>
-                        <div id="st-img-preview" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-height:36px;">
-                            ${editingGallery.map((src, idx) => `
-                                <div style="position:relative;display:inline-flex;align-items:center;">
-                                    <img src="${src}" title="${idx === 0 ? "Ảnh đại diện (Shop)" : `Ảnh chi tiết ${idx + 1}`}" style="width:32px;height:36px;object-fit:cover;border-radius:4px;border:1px solid ${idx === 0 ? "#4ade80" : "#334155"};">
-                                    ${idx === 0 ? `<span style="position:absolute;bottom:-5px;left:50%;transform:translateX(-50%);font-size:8px;background:#16a34a;color:#fff;padding:0 3px;border-radius:3px;line-height:1.2;">1st</span>` : ""}
-                                </div>
-                            `).join("")}
-                        </div>
+                        <div id="st-img-preview" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-height:42px;"></div>
                     </div>
 
                     <div style="grid-column:1 / -1;display:flex;justify-content:flex-end;gap:10px;margin-top:4px;">
@@ -593,6 +837,7 @@ export function renderStockSectionHTML() {
                     </div>
                 </form>
             ` : `
+                <!-- Tab cấu hình chương trình Sale & hẹn giờ -->
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px;">
                     <div style="font-size:13px;font-weight:600;color:#fca5a5;">
                         🔥 Cấu hình Sale theo % & Hẹn giờ tự hoàn giá gốc
@@ -651,11 +896,12 @@ export function renderStockSectionHTML() {
                     </div>
                 </div>
                 <div style="font-size:11px;color:#94a3b8;margin-top:8px;">
-- Giá gốc luôn được bảo toàn. Quá giờ kết thúc, giá trên Admin và trang Shop tự nhảy về giá gốc.
+                    - Giá gốc luôn được bảo toàn. Quá giờ kết thúc, giá trên Admin và trang Shop tự nhảy về giá gốc.
                 </div>
             `}
         </div>
 
+        <!-- Thanh tìm kiếm & lọc danh mục -->
         <div class="gt-dark-panel" style="padding:12px 16px;margin-bottom:12px;">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
                 <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;flex:1;">
@@ -670,6 +916,7 @@ export function renderStockSectionHTML() {
             </div>
         </div>
 
+        <!-- Bảng danh sách sản phẩm trong kho -->
         <div class="gt-table-card">
             <table class="gt-order-table">
                 <thead>
@@ -685,6 +932,7 @@ export function renderStockSectionHTML() {
             </table>
         </div>
 
+        <!-- Phân trang -->
         <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-top:12px;">
             <span style="font-size:12px;color:#94a3b8;">Trang ${currentStockPage} / ${totalPages}</span>
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
@@ -696,11 +944,16 @@ export function renderStockSectionHTML() {
     `;
 }
 
+// ============================================================================
+// 7. GẮN SỰ KIỆN TƯƠNG TÁC, IMPORT TAOBAO & LƯU DỮ LIỆU
+// ============================================================================
 export function bindStockEvents(onRender, onBackToOrders) {
+    renderStockImagePreviewList(editableGallery);
+
+    // Điều hướng tab & nút quay lại
     document.getElementById("btn-back-orders-from-stock")?.addEventListener("click", () => {
         editingProductId = null;
-        state.uploadedStockImgData = "";
-        state.uploadedStockImgList = [];
+        syncGalleryState([]);
         if (typeof onBackToOrders === "function") {
             onBackToOrders();
         } else if (typeof window.switchAdminSection === "function") {
@@ -718,6 +971,7 @@ export function bindStockEvents(onRender, onBackToOrders) {
         });
     });
 
+    // Tìm kiếm & lọc danh mục
     document.getElementById("stock-search-input")?.addEventListener("input", (e) => {
         stockSearchQuery = e.target.value || "";
         currentStockPage = 1;
@@ -740,10 +994,10 @@ export function bindStockEvents(onRender, onBackToOrders) {
         });
     });
 
+    // Chế độ sửa sản phẩm
     document.getElementById("btn-cancel-edit-stock")?.addEventListener("click", () => {
         editingProductId = null;
-        state.uploadedStockImgData = "";
-        state.uploadedStockImgList = [];
+        syncGalleryState([]);
         onRender();
     });
 
@@ -751,13 +1005,19 @@ export function bindStockEvents(onRender, onBackToOrders) {
         btn.addEventListener("click", () => {
             editingProductId = btn.getAttribute("data-id");
             activeStockTab = "products";
-            state.uploadedStockImgData = "";
-            state.uploadedStockImgList = [];
+            const target = state.products.find(p => String(p.id) === String(editingProductId));
+            const initialImgs = target
+                ? (Array.isArray(target.gallery) && target.gallery.length > 0
+                    ? target.gallery
+                    : (target.img ? [target.img] : []))
+                : [];
+            syncGalleryState(initialImgs);
             onRender();
             window.scrollTo({ top: 0, behavior: "smooth" });
         });
     });
 
+    // Danh mục chính -> nhóm con
     const catSelect = document.getElementById("st-category");
     const subSelect = document.getElementById("st-subtags");
     catSelect?.addEventListener("change", () => {
@@ -766,6 +1026,7 @@ export function bindStockEvents(onRender, onBackToOrders) {
         }
     });
 
+    // Quy đổi giá bán & giá vốn tệ (hỗ trợ số lẻ dấu chấm / dấu phẩy)
     const priceInput = document.getElementById("st-price");
     const priceHint = document.getElementById("st-price-vnd-hint");
     const updatePriceHint = () => {
@@ -776,10 +1037,26 @@ export function bindStockEvents(onRender, onBackToOrders) {
     };
     priceInput?.addEventListener("input", updatePriceHint);
 
+    document.getElementById("btn-fill-size-prices")?.addEventListener("click", () => {
+        const sizeRaw = document.getElementById("st-size")?.value || "";
+        const priceRaw = document.getElementById("st-price")?.value || "0";
+        const spInput = document.getElementById("st-size-prices");
+        if (!spInput) return;
+
+        const sizes = sizeRaw.trim().split(/[\s,;]+/).map(s => s.replace(/^size\s+/i, "").trim()).filter(Boolean);
+        if (sizes.length === 0) return;
+
+        const existingMap = parseSizePriceMap(spInput.value);
+        const defaultThousand = Math.round(parseThousandVND(priceRaw) / 1000);
+        spInput.value = sizes
+            .map(sz => `${sz}:${existingMap[sz] ? Math.round(existingMap[sz] / 1000) : defaultThousand}`)
+            .join(", ");
+    });
+
     const cnyInput = document.getElementById("st-cost-cny");
     const vndHint = document.getElementById("st-cost-vnd-hint");
     const updateVndHint = () => {
-        const cnyVal = Number(cnyInput?.value || 0);
+        const cnyVal = parseDecimalNumber(cnyInput?.value);
         if (vndHint) {
             vndHint.textContent = `≈ ${formatVND(cnyToVnd(cnyVal))} (tỷ giá ${formatVND(state.settings.jpyRate)}/¥)`;
         }
@@ -787,17 +1064,105 @@ export function bindStockEvents(onRender, onBackToOrders) {
     cnyInput?.addEventListener("input", updateVndHint);
 
     document.getElementById("st-img-file")?.addEventListener("change", handleStockFileUpload);
+    const readyChk = document.getElementById("st-ready-stock");
+    const readyQtyEl = document.getElementById("st-ready-qty");
+    readyChk?.addEventListener("change", () => {
+        if (readyQtyEl) {
+            readyQtyEl.style.display = readyChk.checked ? "inline-block" : "none";
+            if (readyChk.checked && !readyQtyEl.value) readyQtyEl.value = "1";
+        }
+    });
 
+    // Dán dữ liệu Taobao & tự dịch tiếng Việt
+    const taobaoPasteInput = document.getElementById("st-taobao-paste");
+    const taobaoStatus = document.getElementById("st-taobao-status");
+    const applyTaobaoImport = async (rawStr) => {
+        if (!rawStr) return;
+        let parsed = null;
+        try {
+            parsed = JSON.parse(rawStr.trim());
+        } catch {
+            if (taobaoStatus) taobaoStatus.textContent = "⚠️ Mã dán chưa đúng định dạng từ nút Lấy SP Taobao.";
+            return;
+        }
+        if (!parsed || parsed.source !== "GT_TAOBAO_IMPORT") {
+            if (taobaoStatus) taobaoStatus.textContent = "⚠️ Dữ liệu không phải từ nút Lấy SP Taobao.";
+            return;
+        }
+
+        if (taobaoStatus) taobaoStatus.textContent = "⏳ Đang dịch tên & màu sang tiếng Việt...";
+const cleanColors = (Array.isArray(parsed.colors) ? parsed.colors : [])
+            .map(c => String(c || "").trim())
+            .filter(c => c && c.length <= 14 && !JUNK_COLOR_RE.test(c) && !/["“”„]/.test(c));
+
+        const [viTitle, viColors] = await Promise.all([
+            translateZhToVi(parsed.title || ""),
+            Promise.all(cleanColors.map(c => translateZhToVi(c)))
+        ]);
+
+        const finalColors = Array.from(new Set(
+            viColors
+                .map(c => String(c || "").trim())
+                .filter(c => c && c.length <= 24 && !JUNK_COLOR_RE.test(c) && !/nhiều người nhận xét|đã thưởng thức|thanh toán/i.test(c))
+        ));
+
+        const cleanSizes = Array.from(new Set((parsed.sizes || []).map(normalizeTaobaoSize).filter(Boolean)))
+            .sort((a, b) => (/^\d+$/.test(a) && /^\d+$/.test(b)) ? (+a - +b) : a.localeCompare(b));
+
+        const cleanImages = Array.isArray(parsed.images) ? parsed.images.filter(Boolean) : [];
+        const nameEl = document.getElementById("st-name");
+        const cnyEl = document.getElementById("st-cost-cny");
+        const colorEl = document.getElementById("st-color");
+        const sizeEl = document.getElementById("st-size");
+        const urlEl = document.getElementById("st-taobao-url");
+
+        if (nameEl && viTitle) nameEl.value = viTitle;
+        if (cnyEl && parsed.costCNY) {
+            cnyEl.value = parsed.costCNY;
+            updateVndHint();
+        }
+        if (colorEl) colorEl.value = finalColors.join(", ");
+        if (sizeEl && cleanSizes.length > 0) sizeEl.value = cleanSizes.join(" ");
+        if (urlEl && parsed.url) urlEl.value = parsed.url;
+
+        if (cleanImages.length > 0) {
+            syncGalleryState([...editableGallery, ...cleanImages]);
+            renderStockImagePreviewList(editableGallery);
+        }
+
+        if (taobaoPasteInput) taobaoPasteInput.value = "";
+        if (taobaoStatus) {
+            taobaoStatus.textContent = `✅ Đã dịch & điền xong (${cleanImages.length} ảnh, ${viColors.length} màu, ${cleanSizes.length} size)!`;
+        }
+    };
+
+    taobaoPasteInput?.addEventListener("paste", (e) => {
+        const pastedText = e.clipboardData?.getData("text") || "";
+        if (pastedText) {
+            e.preventDefault();
+            applyTaobaoImport(pastedText);
+        }
+    });
+
+    taobaoPasteInput?.addEventListener("change", (e) => {
+        if (e.target.value) applyTaobaoImport(e.target.value);
+    });
+
+    // Lưu thêm mới / cập nhật sản phẩm
     document.getElementById("stock-add-form")?.addEventListener("submit", (e) => {
         e.preventDefault();
         const name = document.getElementById("st-name").value.trim();
         const rawSku = document.getElementById("st-sku").value.trim();
         const sku = rawSku || getNextGtSku();
         const basePrice = parseThousandVND(document.getElementById("st-price").value);
-        const costCNY = Number(document.getElementById("st-cost-cny").value || 0);
+        const costCNY = parseDecimalNumber(document.getElementById("st-cost-cny").value);
         const cost = cnyToVnd(costCNY);
         const colorInput = document.getElementById("st-color").value.trim();
         const sizeInput = document.getElementById("st-size").value.trim();
+        const sizePrices = parseSizePriceMap(document.getElementById("st-size-prices")?.value || "");
+        const taobaoUrl = (document.getElementById("st-taobao-url")?.value || "").trim();
+        const isReadyStock = Boolean(document.getElementById("st-ready-stock")?.checked);
+        const readyStockQty = isReadyStock ? Math.max(1, parseInt(document.getElementById("st-ready-qty")?.value, 10) || 1) : 0;
         const selectedCat = catSelect?.value || "all";
         const selectedSub = subSelect?.value || "";
         const tagRaw = document.getElementById("st-tag")?.value || "Mới tuần này|tag-new";
@@ -806,21 +1171,15 @@ export function bindStockEvents(onRender, onBackToOrders) {
         const variants = buildColorSizeVariants(colorInput, sizeInput);
         const categories = inferCategoriesFromName(name, selectedCat);
         const subTags = selectedSub ? [selectedSub] : [];
-        const uploadedList = Array.isArray(state.uploadedStockImgList) && state.uploadedStockImgList.length > 0
-            ? state.uploadedStockImgList
-            : (state.uploadedStockImgData ? [state.uploadedStockImgData] : []);
 
         if (editingProductId) {
             const idx = state.products.findIndex(p => String(p.id) === String(editingProductId));
             if (idx !== -1) {
                 const prev = state.products[idx];
-                const prevGallery = Array.isArray(prev.gallery) && prev.gallery.length > 0
-                    ? prev.gallery
-                    : (prev.img ? [prev.img] : []);
-                const nextGallery = uploadedList.length > 0
-                    ? Array.from(new Set([...uploadedList, ...prevGallery]))
-                    : prevGallery;
-                const finalImg = nextGallery[0] || prev.img;
+                const nextGallery = editableGallery.length > 0
+                    ? [...editableGallery]
+                    : [prev.img || `https://placehold.co/400x480/fde8e8/9b1c1c?text=${encodeURIComponent(name.slice(0, 22))}`];
+                const finalImg = nextGallery[0];
 
                 state.products[idx] = {
                     ...prev,
@@ -830,6 +1189,8 @@ export function bindStockEvents(onRender, onBackToOrders) {
                     basePrice,
                     costCNY,
                     cost,
+                    sizePrices,
+                    taobaoUrl, isReadyStock, readyStockQty,
                     tag: tag || "Mới tuần này",
                     tagClass: tagClass || "tag-new",
                     primaryCategory: selectedCat,
@@ -845,7 +1206,7 @@ export function bindStockEvents(onRender, onBackToOrders) {
             editingProductId = null;
         } else {
             const fallbackImg = `https://placehold.co/400x480/fde8e8/9b1c1c?text=${encodeURIComponent(name.slice(0, 22))}`;
-            const nextGallery = uploadedList.length > 0 ? uploadedList : [fallbackImg];
+            const nextGallery = editableGallery.length > 0 ? [...editableGallery] : [fallbackImg];
             const finalImg = nextGallery[0];
 
             state.products.unshift({
@@ -856,6 +1217,8 @@ export function bindStockEvents(onRender, onBackToOrders) {
                 basePrice,
                 costCNY,
                 cost,
+                sizePrices,
+                taobaoUrl, isReadyStock, readyStockQty,
                 oldPrice: null,
                 tag: tag || "Mới tuần này",
                 tagClass: tagClass || "tag-new",
@@ -871,12 +1234,12 @@ export function bindStockEvents(onRender, onBackToOrders) {
             currentStockPage = 1;
         }
 
-        state.uploadedStockImgData = "";
-        state.uploadedStockImgList = [];
+        syncGalleryState([]);
         persistProducts();
         onRender();
     });
 
+    // Lưu cấu hình Sale & hẹn giờ
     const shiftEndByDays = (days) => {
         const startDateStr = document.getElementById("sale-start-date")?.value;
         const base = startDateStr ? new Date(`${startDateStr}T00:00:00`) : new Date();
@@ -916,6 +1279,9 @@ export function bindStockEvents(onRender, onBackToOrders) {
     });
 }
 
+// ============================================================================
+// 8. XÓA SẢN PHẨM KHỎI KHO
+// ============================================================================
 export function deleteStockItem(idx, onRender) {
     const target = state.products[idx];
     if (target && String(target.id) === String(editingProductId)) {

@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "GT Taobao Helper",
+  "version": "1.0",
+  "description": "Lấy thông tin SP Taobao/Tmall & tải toàn bộ ảnh gốc về máy",
+  "permissions": ["activeTab", "scripting", "clipboardWrite", "downloads"],
+  "host_permissions": ["*://*.taobao.com/*", "*://*.tmall.com/*", "*://*.alicdn.com/*"],
+  "action": {
+    "default_title": "Lấy dữ liệu & Tải ảnh Taobao"
+  },
+  "background": {
+    "service_worker": "background.js"
+  }
+}

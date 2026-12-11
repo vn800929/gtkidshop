@@ -886,4 +886,9 @@ export function openCreateOrderModal(openModalFn, closeModalFn, onRender) {
         state.activeSection = "orders";
         onRender();
     });
+    const productRef = (state.products || []).find(p => p.sku === item.sku);
+const taobaoHref = item.taobaoUrl || productRef?.taobaoUrl || "";
+const taobaoBtnHTML = taobaoHref
+    ? `<a href="${taobaoHref}" target="_blank" rel="noopener noreferrer" style="margin-left:8px;font-size:11px;color:#38bdf8;text-decoration:underline;">Mở Taobao ↗</a>`
+    : "";
 }
