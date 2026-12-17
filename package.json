@@ -1,0 +1,24 @@
+{
+  "name": "gtkidshop",
+  "version": "1.0.0",
+  "description": "",
+  "main": "admin.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "push": "node -e \"const {execSync}=require('child_process'); const msg=process.argv[1]||('Update '+new Date().toISOString().slice(0,19).replace('T',' ')); execSync('git add .',{stdio:'inherit'}); try{execSync('git commit -m '+JSON.stringify(msg),{stdio:'inherit'});}catch{} execSync('git push',{stdio:'inherit'});\""
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/vn800929/gtkshop.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/vn800929/gtkshop/issues"
+  },
+  "homepage": "https://github.com/vn800929/gtkshop#readme"
+  
+}
+
