@@ -125,8 +125,8 @@
                                 Kiểm tra lại sản phẩm, size và số lượng trong giỏ hàng (tự động giảm <strong>100.000đ</strong> cho đơn từ <strong>1.800k</strong> và <strong>Freeship</strong> cho đơn từ <strong>900k</strong>), sau đó bấm <strong>&quot;Thanh toán&quot;</strong>.</p>
 
                                 <p style='margin:10px 0 4px;'><strong>4. Nhập thông tin nhận hàng:</strong><br>
-                                • <strong>Đặt lần đầu:</strong> Điền đầy đủ <em>Họ tên, Số điện thoại, Link Facebook/Zalo</em> và <em>Địa chỉ nhận hàng</em>.<br>
-                                • <strong>Đặt từ lần thứ 2 trở đi:</strong> Chỉ cần nhập <strong>Số điện thoại</strong>, hệ thống sẽ tự gợi ý lại thông tin và địa chỉ đã lưu của mom.</p>
+- <strong>Đặt lần đầu:</strong> Điền đầy đủ <em>Họ tên, Số điện thoại, Link Facebook/Zalo</em> và <em>Địa chỉ nhận hàng</em>.<br>
+- <strong>Đặt từ lần thứ 2 trở đi:</strong> Chỉ cần nhập <strong>Số điện thoại</strong>, hệ thống sẽ tự gợi ý lại thông tin và địa chỉ đã lưu của mom.</p>
 
                                 <p style='margin:10px 0 4px;'><strong>5. Ấn &quot;Thanh toán cọc&quot; để hệ thống tự ra QR:</strong><br>
                                 Bấm <strong>&quot;Thanh toán cọc&quot;</strong> để hệ thống tự sinh mã QR đúng số tiền cọc và nội dung chuyển khoản.<br>
@@ -176,9 +176,109 @@
 
     <!-- ====================================================================
          [KHU VỰC 5] SCRIPT ĐIỀU KHIỂN
-         banner-carousel.js (module) và script.js (logic chính của shop).
+         banner-carousel.js (module), script.js (logic chính của shop)
+         và bộ đồng bộ nút chia sẻ Zalo / Facebook / Copy link sản phẩm.
     ===================================================================== -->
     <script type="module" src="banner-carousel.js"></script>
     <script src="script.js"></script>
+    <script>
+        (function () {
+            function buildProductShareUrl() {
+                const url = new URL(window.location.href);
+                return url.toString();
+            }
+
+            async function copyTextToClipboard(text) {
+                try {
+                    await navigator.clipboard.writeText(text);
+                    return true;
+                } catch {
+                    const temp = document.createElement("textarea");
+                    temp.value = text;
+                    temp.setAttribute("readonly", "");
+                    temp.style.position = "fixed";
+                    temp.style.opacity = "0";
+                    document.body.appendChild(temp);
+                    temp.select();
+                    let ok = false;
+                    try {
+                        ok = document.execCommand("copy");
+                    } catch {
+                        ok = false;
+                    }
+                    document.body.removeChild(temp);
+                    return ok;
+                }
+            }
+
+            function getProductTitleForShare(container) {
+                const root = container ? container.closest(".pdetail-right, .gt-tb-detail-card, section, main") : document;
+                const heading = root?.querySelector(".pdetail-title-box, .gt-tb-title, h1, h2");
+                const rawTitle = (heading?.textContent || document.title || "Shop GT Kid").trim();
+                return rawTitle.replace(/\s+/g, " ");
+            }
+
+            function upgradeShareBar() {
+                const shareContainers = document.querySelectorAll(".pdetail-share, .gt-share-bar, [data-share-bar]");
+                shareContainers.forEach((bar) => {
+                    if (bar.dataset.gtShareReady === "1") return;
+                    bar.dataset.gtShareReady = "1";
+
+                    const buttons = Array.from(bar.querySelectorAll("button, a"));
+                    const shareUrl = buildProductShareUrl();
+                    const shareTitle = getProductTitleForShare(bar);
+
+                    buttons.forEach((btn, idx) => {
+                        const txt = (btn.textContent || "").trim().toUpperCase();
+                        const cls = btn.className || "";
+                        const freshBtn = btn.cloneNode(true);
+                        btn.replaceWith(freshBtn);
+
+                        if (txt === "LINE" || cls.includes("share-line")) {
+                            freshBtn.textContent = "ZALO";
+                            freshBtn.title = "Chia sẻ sản phẩm lên Zalo";
+                            freshBtn.style.backgroundColor = "#0068ff";
+                            freshBtn.style.color = "#ffffff";
+                            freshBtn.style.fontWeight = "700";
+                            freshBtn.style.fontSize = "11px";
+                            freshBtn.style.minWidth = "44px";
+                            freshBtn.style.padding = "0 8px";
+                            freshBtn.onclick = (e) => {
+                                e.preventDefault();
+                                const targetUrl = buildProductShareUrl();
+                                const targetTitle = getProductTitleForShare(freshBtn);
+                                const zaloHref = `https://zalo.me/share/?url=${encodeURIComponent(targetUrl)}&text=${encodeURIComponent(targetTitle)}`;
+                                window.open(zaloHref, "_blank", "noopener,noreferrer");
+                            };
+                        } else if (txt === "F" || cls.includes("share-fb") || freshBtn.querySelector(".fa-facebook-f")) {
+                            freshBtn.title = "Chia sẻ sản phẩm lên Facebook";
+                            freshBtn.style.backgroundColor = "#3b5998";
+                            freshBtn.style.color = "#ffffff";
+                            freshBtn.onclick = (e) => {
+                                e.preventDefault();
+                                const targetUrl = buildProductShareUrl();
+                                const fbHref = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(targetUrl)}`;
+                                window.open(fbHref, "gt_fb_share", "width=640,height=680,noopener,noreferrer");
+                            };
+                        } else if (idx === buttons.length - 1 || cls.includes("share-link") || cls.includes("copy-link")) {
+                            freshBtn.title = "Copy link sản phẩm";
+                            freshBtn.style.backgroundColor = "#95a5a6";
+                            freshBtn.style.color = "#ffffff";
+                            freshBtn.onclick = async (e) => {
+                                e.preventDefault();
+                                const targetUrl = buildProductShareUrl();
+                                await copyTextToClipboard(targetUrl);
+                                alert(`Đã copy link sản phẩm:\n${targetUrl}`);
+                            };
+                        }
+                    });
+                });
+            }
+
+            document.addEventListener("DOMContentLoaded", upgradeShareBar);
+            const observer = new MutationObserver(() => upgradeShareBar());
+            observer.observe(document.documentElement, { childList: true, subtree: true });
+        })();
+    </script>
 </body>
 </html>

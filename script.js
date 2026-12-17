@@ -1045,6 +1045,47 @@ let detailSelectionState = {
     activeImage: ""
 };
 
+function getProductShareUrl(item) {
+    const url = new URL(window.location.href);
+    if (item?.id != null) {
+        url.searchParams.set("product", String(item.id));
+    }
+    return url.toString();
+}
+
+async function copyProductShareLink(item) {
+    const shareUrl = getProductShareUrl(item);
+    try {
+        await navigator.clipboard.writeText(shareUrl);
+    } catch {
+        const temp = document.createElement("textarea");
+        temp.value = shareUrl;
+        document.body.appendChild(temp);
+        temp.select();
+        try {
+            document.execCommand("copy");
+        } catch {}
+        document.body.removeChild(temp);
+    }
+    openInfoModal(
+        "Đã copy link sản phẩm",
+        `Đã sao chép đường dẫn sản phẩm <strong>${item?.name || "Shop GT Kid"}</strong>:<br><code style="display:block;margin-top:8px;padding:8px;background:#f3f4f6;border-radius:6px;word-break:break-all;">${shareUrl}</code>`
+    );
+}
+
+function shareProductToZalo(item) {
+    const shareUrl = getProductShareUrl(item);
+    const shareText = item?.name ? `${item.name} - Shop GT Kid` : document.title;
+    const zaloUrl = `https://zalo.me/share/?url=${encodeURIComponent(shareUrl)}&text=${encodeURIComponent(shareText)}`;
+    window.open(zaloUrl, "_blank", "noopener,noreferrer");
+}
+
+function shareProductToFacebook(item) {
+    const shareUrl = getProductShareUrl(item);
+    const fbUrl = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(shareUrl)}`;
+    window.open(fbUrl, "gt_fb_share", "width=640,height=680,noopener,noreferrer");
+}
+
 function parseProductColorsAndSizes(item) {
     const colorSet = new Set();
     const sizeSet = new Set();
@@ -1414,9 +1455,9 @@ function openProductDetail(productId) {
                 </div>
 
                 <div class="pdetail-share" style="margin-top:12px;">
-                    <span class="share-btn share-line" title="Chia sẻ LINE">LINE</span>
-                    <span class="share-btn share-fb" title="Chia sẻ Facebook"><i class="fa-brands fa-facebook-f"></i></span>
-                    <span class="share-btn share-link" title="Sao chép liên kết" onclick="openInfoModal('Chia sẻ sản phẩm', 'Đã sao chép đường dẫn sản phẩm <strong>${item.name}</strong>!')"><i class="fa-solid fa-share-nodes"></i></span>
+                    <button type="button" class="share-btn" style="background:#0068ff;color:#fff;width:auto;padding:0 10px;font-size:11px;font-weight:700;border:none;cursor:pointer;" title="Chia sẻ lên Zalo" onclick="shareProductToZalo(products.find(p => p.id === ${item.id}))">ZALO</button>
+                    <button type="button" class="share-btn share-fb" style="border:none;cursor:pointer;" title="Chia sẻ lên Facebook" onclick="shareProductToFacebook(products.find(p => p.id === ${item.id}))"><i class="fa-brands fa-facebook-f"></i></button>
+                    <button type="button" class="share-btn share-link" style="border:none;cursor:pointer;" title="Copy link sản phẩm" onclick="copyProductShareLink(products.find(p => p.id === ${item.id}))"><i class="fa-solid fa-share-nodes"></i></button>
                 </div>
             </div>
         </div>

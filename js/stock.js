@@ -11,7 +11,8 @@ let activeStockTab = "products"; // "products" | "sale"
 let currentStockPage = 1;
 let stockSearchQuery = "";
 let stockFilterCat = "all";
-let editableGallery = []; // Danh sách ảnh đang chỉnh sửa (thêm / xóa / lấy từ Taobao)
+let editableGallery = []; // Danh sách ảnh đang chỉnh sửa (thêm / xóa / kéo thả / lấy từ Taobao)
+let draggedImgIndex = null;
 
 const CATEGORY_OPTIONS = [
     { key: "all", label: "Tất cả sản phẩm", subs: [] },
@@ -488,12 +489,31 @@ function getFilteredStockItems() {
 }
 
 // ============================================================================
-// 5. QUẢN LÝ, NÉN & XÓA TỪNG ẢNH TRONG KHO MẪU
+// 5. QUẢN LÝ, KÉO THẢ, NÉN & XÓA TỪNG ẢNH TRONG KHO MẪU
 // ============================================================================
 function syncGalleryState(nextImages = []) {
     editableGallery = Array.from(new Set((nextImages || []).filter(Boolean)));
     state.uploadedStockImgList = [...editableGallery];
     state.uploadedStockImgData = editableGallery[0] || "";
+}
+
+function reorderGallery(fromIndex, toIndex) {
+    if (
+        fromIndex === null ||
+        toIndex === null ||
+        fromIndex === toIndex ||
+        fromIndex < 0 ||
+        toIndex < 0 ||
+        fromIndex >= editableGallery.length ||
+        toIndex >= editableGallery.length
+    ) {
+        return;
+    }
+    const next = [...editableGallery];
+    const [moved] = next.splice(fromIndex, 1);
+    next.splice(toIndex, 0, moved);
+    syncGalleryState(next);
+    renderStockImagePreviewList(editableGallery);
 }
 
 function renderStockImagePreviewList(images = editableGallery) {
@@ -505,21 +525,83 @@ function renderStockImagePreviewList(images = editableGallery) {
     }
     previewEl.innerHTML = images
         .map((src, idx) => `
-            <div style="position:relative;display:inline-flex;align-items:center;margin-top:4px;margin-right:4px;">
-                <img src="${src}" title="${idx === 0 ? "Ảnh đại diện (Shop)" : `Ảnh chi tiết ${idx + 1}`}" style="width:38px;height:44px;object-fit:cover;border-radius:4px;border:1px solid ${idx === 0 ? "#4ade80" : "#334155"};">
-                <button type="button" class="btn-remove-stock-img" data-img-idx="${idx}" title="Xóa ảnh này" style="position:absolute;top:-6px;right:-6px;width:16px;height:16px;border-radius:50%;border:1px solid #fca5a5;background:#991b1b;color:#fff;font-size:11px;line-height:14px;text-align:center;padding:0;cursor:pointer;">×</button>
-                ${idx === 0 ? `<span style="position:absolute;bottom:-5px;left:50%;transform:translateX(-50%);font-size:8px;background:#16a34a;color:#fff;padding:0 3px;border-radius:3px;line-height:1.2;">1st</span>` : ""}
+            <div class="stock-img-card" draggable="true" data-drag-idx="${idx}" title="Kéo thả để đổi thứ tự ảnh (Ảnh #1 là ảnh bìa)" style="position:relative;display:inline-flex;align-items:center;margin-top:6px;margin-right:6px;cursor:grab;user-select:none;border-radius:5px;transition:transform 0.12s ease,box-shadow 0.12s ease;">
+                <img src="${src}" alt="Ảnh ${idx + 1}" style="width:42px;height:50px;object-fit:cover;border-radius:4px;border:1.5px solid ${idx === 0 ? "#4ade80" : "#334155"};pointer-events:none;display:block;">
+                <button type="button" class="btn-remove-stock-img" data-img-idx="${idx}" draggable="false" title="Xóa ảnh này" style="position:absolute;top:-6px;right:-6px;width:16px;height:16px;border-radius:50%;border:1px solid #fca5a5;background:#991b1b;color:#fff;font-size:11px;line-height:14px;text-align:center;padding:0;cursor:pointer;z-index:2;">×</button>
+                <span style="position:absolute;bottom:-6px;left:50%;transform:translateX(-50%);font-size:8px;font-weight:600;background:${idx === 0 ? "#16a34a" : "#1e293b"};color:${idx === 0 ? "#fff" : "#cbd5e1"};border:1px solid ${idx === 0 ? "#4ade80" : "#475569"};padding:0 4px;border-radius:3px;line-height:1.25;white-space:nowrap;pointer-events:none;">${idx === 0 ? "BÌA #1" : `#${idx + 1}`}</span>
             </div>
         `)
         .join("");
 
     previewEl.querySelectorAll(".btn-remove-stock-img").forEach(btn => {
-        btn.addEventListener("click", () => {
+        btn.addEventListener("click", (e) => {
+            e.stopPropagation();
             const removeIdx = Number(btn.getAttribute("data-img-idx"));
             if (Number.isNaN(removeIdx)) return;
             const updated = editableGallery.filter((_, i) => i !== removeIdx);
             syncGalleryState(updated);
             renderStockImagePreviewList(editableGallery);
+        });
+    });
+
+    previewEl.querySelectorAll(".stock-img-card").forEach(card => {
+        const idx = Number(card.getAttribute("data-drag-idx"));
+
+        card.addEventListener("dragstart", (e) => {
+            draggedImgIndex = idx;
+            card.style.opacity = "0.45";
+            card.style.cursor = "grabbing";
+            if (e.dataTransfer) {
+                e.dataTransfer.effectAllowed = "move";
+                e.dataTransfer.setData("text/plain", String(idx));
+            }
+        });
+
+        card.addEventListener("dragenter", (e) => {
+            e.preventDefault();
+            if (draggedImgIndex !== null && draggedImgIndex !== idx) {
+                card.style.transform = "scale(1.06)";
+                card.style.boxShadow = "0 0 0 2px #38bdf8";
+            }
+        });
+
+        card.addEventListener("dragover", (e) => {
+            e.preventDefault();
+            if (e.dataTransfer) {
+                e.dataTransfer.dropEffect = "move";
+            }
+            if (draggedImgIndex !== null && draggedImgIndex !== idx) {
+                card.style.transform = "scale(1.06)";
+                card.style.boxShadow = "0 0 0 2px #38bdf8";
+            }
+        });
+
+        card.addEventListener("dragleave", () => {
+            card.style.transform = "";
+            card.style.boxShadow = "";
+        });
+
+        card.addEventListener("drop", (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            card.style.transform = "";
+            card.style.boxShadow = "";
+
+            let fromIdx = draggedImgIndex;
+            if ((fromIdx === null || Number.isNaN(fromIdx)) && e.dataTransfer) {
+                const rawIdx = Number(e.dataTransfer.getData("text/plain"));
+                if (!Number.isNaN(rawIdx)) fromIdx = rawIdx;
+            }
+            draggedImgIndex = null;
+            reorderGallery(fromIdx, idx);
+        });
+
+        card.addEventListener("dragend", () => {
+            draggedImgIndex = null;
+            card.style.opacity = "1";
+            card.style.cursor = "grab";
+            card.style.transform = "";
+            card.style.boxShadow = "";
         });
     });
 }
@@ -821,13 +903,13 @@ export function renderStockSectionHTML() {
                         <span style="${hintStyle}visibility:hidden;">.</span>
                     </div>
 
-                    <!-- Khối thêm & xóa từng ảnh sản phẩm -->
+                    <!-- Khối thêm, kéo thả & xóa từng ảnh sản phẩm -->
                     <div style="${fieldStyle};grid-column:span 2;">
-                        <label style="${labelStyle}">${editingItem ? "Thêm ảnh mới hoặc bấm × để xóa ảnh cũ" : "Ảnh sản phẩm (chọn nhiều ảnh, bấm × để xóa)"}</label>
+                        <label style="${labelStyle}">${editingItem ? "Kéo thả đổi thứ tự, thêm ảnh mới hoặc bấm × xóa" : "Ảnh sản phẩm (chọn nhiều ảnh, kéo thả đổi thứ tự, bấm × xóa)"}</label>
                         <div style="display:flex;align-items:center;gap:6px;height:38px;min-width:0;">
                             <input type="file" id="st-img-file" accept="image/*" multiple style="font-size:11px;width:100%;min-width:0;">
                         </div>
-                        <div id="st-img-preview" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-height:42px;"></div>
+                        <div id="st-img-preview" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-height:46px;"></div>
                     </div>
 
                     <div style="grid-column:1 / -1;display:flex;justify-content:flex-end;gap:10px;margin-top:4px;">
@@ -896,7 +978,7 @@ export function renderStockSectionHTML() {
                     </div>
                 </div>
                 <div style="font-size:11px;color:#94a3b8;margin-top:8px;">
-                    - Giá gốc luôn được bảo toàn. Quá giờ kết thúc, giá trên Admin và trang Shop tự nhảy về giá gốc.
+- Giá gốc luôn được bảo toàn. Quá giờ kết thúc, giá trên Admin và trang Shop tự nhảy về giá gốc.
                 </div>
             `}
         </div>
@@ -1091,7 +1173,7 @@ export function bindStockEvents(onRender, onBackToOrders) {
         }
 
         if (taobaoStatus) taobaoStatus.textContent = "⏳ Đang dịch tên & màu sang tiếng Việt...";
-const cleanColors = (Array.isArray(parsed.colors) ? parsed.colors : [])
+        const cleanColors = (Array.isArray(parsed.colors) ? parsed.colors : [])
             .map(c => String(c || "").trim())
             .filter(c => c && c.length <= 14 && !JUNK_COLOR_RE.test(c) && !/["“”„]/.test(c));
 
