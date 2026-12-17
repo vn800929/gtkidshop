@@ -9,7 +9,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/vn800929/gtkshop.git"
+    "url": "git+https://github.com/vn800929/gtkidshop.git"
   },
   "keywords": [],
   "author": "",
@@ -18,7 +18,7 @@
   "bugs": {
     "url": "https://github.com/vn800929/gtkshop/issues"
   },
-  "homepage": "https://github.com/vn800929/gtkshop#readme"
+  "homepage": "https://github.com/vn800929/gtkidshop#readme"
   
 }
 
